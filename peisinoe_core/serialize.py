@@ -1,0 +1,389 @@
+"""Serialization — ``to_dict`` / ``from_dict`` for templates and resolved
+prompts.
+
+Plain dicts (stdlib ``json`` round-trips them); :class:`Blob` bytes are
+base64. A serialized :class:`~peisinoe_core.resolve.ResolvedPrompt` is the
+**compiled artifact**: a backend in any language can load it, verify its
+hashes, and materialize it without implementing build or resolve.
+
+The round-trip guarantee (a tested property): ``from_dict(to_dict(x))``
+has identical hashes and equivalent structure.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Mapping
+
+from .content import Blob, Content, Input, Ref, Text, Value
+from .errors import SerializationError, UnknownKind
+from .resolve import RBlob, ResolvedPrompt, RInput, RLeaf, RNode, RRef, RText, RUnit
+from .sections import Child, Param, Section, Select, Static
+from .unit import Assembly, MessageSpec, Unit
+
+SCHEMA = 1
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _unb64(s: object) -> bytes:
+    if not isinstance(s, str):
+        raise SerializationError(f"expected base64 string, got {type(s).__name__}")
+    return base64.b64decode(s)
+
+
+def _get(d: Mapping[str, object], key: str) -> object:
+    if key not in d:
+        raise SerializationError(f"missing key {key!r}")
+    return d[key]
+
+
+def _str(d: Mapping[str, object], key: str) -> str:
+    v = _get(d, key)
+    if not isinstance(v, str):
+        raise SerializationError(f"{key!r} must be a string")
+    return v
+
+
+# --- values (scalars / Blob / Ref) -----------------------------------------
+
+
+def _value_to_dict(v: Value) -> dict[str, object]:
+    if isinstance(v, bool):  # pragma: no cover - validated upstream
+        raise SerializationError("bool is not a serializable value")
+    if isinstance(v, str):
+        return {"t": "s", "v": v}
+    if isinstance(v, int):
+        return {"t": "i", "v": v}
+    if isinstance(v, Blob):
+        return {"t": "blob", "media_type": v.media_type, "data": _b64(v.data)}
+    if isinstance(v, Ref):
+        return {"t": "ref", "media_type": v.media_type, "uri": v.uri, "fingerprint": v.fingerprint}
+    raise SerializationError(f"not a serializable value: {type(v).__name__}")  # pragma: no cover
+
+
+def _value_from_dict(d: object) -> Value:
+    if not isinstance(d, Mapping):
+        raise SerializationError("value must be an object")
+    t = _get(d, "t")
+    if t == "s":
+        return _str(d, "v")
+    if t == "i":
+        v = _get(d, "v")
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise SerializationError("int value must be an integer")
+        return v
+    if t == "blob":
+        return Blob(_str(d, "media_type"), _unb64(_get(d, "data")))
+    if t == "ref":
+        fp = d.get("fingerprint")
+        if fp is not None and not isinstance(fp, str):
+            raise SerializationError("ref fingerprint must be a string or null")
+        return Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp)
+    raise UnknownKind(f"unknown value tag {t!r}")
+
+
+# --- content parts ----------------------------------------------------------
+
+
+def _content_to_dict(c: Content) -> dict[str, object]:
+    if isinstance(c, Text):
+        return {"kind": "text", "text": c.text, "raw": c.raw}
+    if isinstance(c, Blob):
+        return {"kind": "blob", "media_type": c.media_type, "data": _b64(c.data)}
+    if isinstance(c, Ref):
+        return {
+            "kind": "ref",
+            "media_type": c.media_type,
+            "uri": c.uri,
+            "fingerprint": c.fingerprint,
+        }
+    if isinstance(c, Input):
+        return {"kind": "input", "param": c.param}
+    raise SerializationError(f"unknown content: {type(c).__name__}")  # pragma: no cover
+
+
+def _content_from_dict(d: object) -> Content:
+    if not isinstance(d, Mapping):
+        raise SerializationError("content must be an object")
+    kind = _get(d, "kind")
+    if kind == "text":
+        raw = d.get("raw", False)
+        return Text(_str(d, "text"), raw=bool(raw))
+    if kind == "blob":
+        return Blob(_str(d, "media_type"), _unb64(_get(d, "data")))
+    if kind == "ref":
+        fp = d.get("fingerprint")
+        if fp is not None and not isinstance(fp, str):
+            raise SerializationError("ref fingerprint must be a string or null")
+        return Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp)
+    if kind == "input":
+        return Input(_str(d, "param"))
+    raise UnknownKind(f"unknown content kind {kind!r}")
+
+
+# --- sections ---------------------------------------------------------------
+
+
+def _section_to_dict(s: Section) -> dict[str, object]:
+    if isinstance(s, Static):
+        return {"kind": "static", "name": s.name, "parts": [_content_to_dict(p) for p in s.parts]}
+    if isinstance(s, Select):
+        return {
+            "kind": "select",
+            "name": s.name,
+            "on": s.on,
+            "default": s.default,
+            "cases": {k: _section_to_dict(v) for k, v in s.cases.items()},
+        }
+    if isinstance(s, Child):
+        return {
+            "kind": "child",
+            "name": s.name,
+            "unit": unit_to_dict(s.unit),
+            "bind": {k: _value_to_dict(v) for k, v in s.bind.items()},
+        }
+    raise SerializationError(f"unknown section: {type(s).__name__}")  # pragma: no cover
+
+
+def _section_from_dict(d: object) -> Section:
+    if not isinstance(d, Mapping):
+        raise SerializationError("section must be an object")
+    kind = _get(d, "kind")
+    if kind == "static":
+        parts = _get(d, "parts")
+        if not isinstance(parts, list):
+            raise SerializationError("static parts must be a list")
+        return Static(_str(d, "name"), *[_content_from_dict(p) for p in parts])
+    if kind == "select":
+        cases = _get(d, "cases")
+        if not isinstance(cases, Mapping):
+            raise SerializationError("select cases must be an object")
+        default = d.get("default")
+        if default is not None and not isinstance(default, str):
+            raise SerializationError("select default must be a string or null")
+        return Select(
+            _str(d, "name"),
+            on=_str(d, "on"),
+            cases={k: _section_from_dict(v) for k, v in cases.items()},
+            default=default,
+        )
+    if kind == "child":
+        bind = _get(d, "bind")
+        if not isinstance(bind, Mapping):
+            raise SerializationError("child bind must be an object")
+        return Child(
+            _str(d, "name"),
+            unit_from_dict_inner(_get(d, "unit")),
+            bind={k: _value_from_dict(v) for k, v in bind.items()},
+        )
+    raise UnknownKind(f"unknown section kind {kind!r}")
+
+
+# --- params -----------------------------------------------------------------
+
+
+def _param_to_dict(p: Param) -> dict[str, object]:
+    return {"name": p.name, "default": None if p.default is None else _value_to_dict(p.default)}
+
+
+def _param_from_dict(d: object) -> Param:
+    if not isinstance(d, Mapping):
+        raise SerializationError("param must be an object")
+    default = d.get("default")
+    parsed: object = None if default is None else _value_from_dict(default)
+    if parsed is not None and not isinstance(parsed, (str, int)):
+        raise SerializationError("param default must be a scalar or null")
+    return Param(_str(d, "name"), default=parsed)
+
+
+# --- Unit / Assembly --------------------------------------------------------
+
+
+def unit_to_dict(unit: Unit) -> dict[str, object]:
+    return {
+        "schema": SCHEMA,
+        "kind": "unit",
+        "name": unit.name,
+        "joiner": unit.joiner,
+        "params": [_param_to_dict(p) for p in unit.params],
+        "sections": [_section_to_dict(s) for s in unit.sections],
+    }
+
+
+def unit_from_dict_inner(d: object) -> Unit:
+    if not isinstance(d, Mapping):
+        raise SerializationError("unit must be an object")
+    if _get(d, "kind") != "unit":
+        raise UnknownKind(f"expected a unit, got kind {d.get('kind')!r}")
+    params = _get(d, "params")
+    sections = _get(d, "sections")
+    if not isinstance(params, list) or not isinstance(sections, list):
+        raise SerializationError("unit params/sections must be lists")
+    joiner = d.get("joiner", "\n\n")
+    if not isinstance(joiner, str):
+        raise SerializationError("joiner must be a string")
+    return Unit(
+        _str(d, "name"),
+        params=[_param_from_dict(p) for p in params],
+        sections=[_section_from_dict(s) for s in sections],
+        joiner=joiner,
+    )
+
+
+def _check_schema(d: Mapping[str, object]) -> None:
+    schema = d.get("schema")
+    if schema != SCHEMA:
+        raise SerializationError(
+            f"unsupported schema {schema!r} (this build speaks schema {SCHEMA})"
+        )
+
+
+def unit_from_dict(d: Mapping[str, object]) -> Unit:
+    _check_schema(d)
+    return unit_from_dict_inner(d)
+
+
+def assembly_to_dict(asm: Assembly) -> dict[str, object]:
+    return {
+        "schema": SCHEMA,
+        "kind": "assembly",
+        "name": asm.name,
+        "messages": [
+            {
+                "role": m.role,
+                "unit": unit_to_dict(m.unit),
+                "bind": {k: _value_to_dict(v) for k, v in m.bind.items()},
+            }
+            for m in asm.messages
+        ],
+    }
+
+
+def assembly_from_dict(d: Mapping[str, object]) -> Assembly:
+    _check_schema(d)
+    if _get(d, "kind") != "assembly":
+        raise UnknownKind(f"expected an assembly, got kind {d.get('kind')!r}")
+    raw = _get(d, "messages")
+    if not isinstance(raw, list):
+        raise SerializationError("assembly messages must be a list")
+    messages = []
+    for m in raw:
+        if not isinstance(m, Mapping):
+            raise SerializationError("message must be an object")
+        bind = _get(m, "bind")
+        if not isinstance(bind, Mapping):
+            raise SerializationError("message bind must be an object")
+        role = _str(m, "role")
+        messages.append(
+            MessageSpec(
+                role,  # type: ignore[arg-type]
+                unit_from_dict_inner(_get(m, "unit")),
+                bind={k: _value_from_dict(v) for k, v in bind.items()},
+            )
+        )
+    return Assembly(_str(d, "name"), messages)
+
+
+# --- ResolvedPrompt (compiled artifact) ------------------------------------
+
+
+def _rnode_to_dict(n: RNode) -> dict[str, object]:
+    if isinstance(n, RText):
+        return {"kind": "rtext", "literal": n.literal, "raw": n.raw, "value": n.value}
+    if isinstance(n, RBlob):
+        return {"kind": "rblob", "media_type": n.blob.media_type, "data": _b64(n.blob.data)}
+    if isinstance(n, RRef):
+        return {
+            "kind": "rref",
+            "media_type": n.ref.media_type,
+            "uri": n.ref.uri,
+            "fingerprint": n.ref.fingerprint,
+        }
+    if isinstance(n, RInput):
+        return {"kind": "rinput", "param": n.param, "node": _rnode_to_dict(n.node)}
+    if isinstance(n, RUnit):
+        return {
+            "kind": "runit",
+            "name": n.name,
+            "joiner": n.joiner,
+            "children": [_rnode_to_dict(c) for c in n.children],
+        }
+    raise SerializationError(f"unknown resolved node: {type(n).__name__}")  # pragma: no cover
+
+
+def _rleaf_from_dict(d: object) -> RLeaf:
+    node = _rnode_from_dict(d)
+    if isinstance(node, (RText, RBlob, RRef)):
+        return node
+    raise SerializationError("rinput node must be a leaf")
+
+
+def _rnode_from_dict(d: object) -> RNode:
+    if not isinstance(d, Mapping):
+        raise SerializationError("resolved node must be an object")
+    kind = _get(d, "kind")
+    if kind == "rtext":
+        return RText(_str(d, "literal"), bool(d.get("raw", False)), _str(d, "value"))
+    if kind == "rblob":
+        return RBlob(Blob(_str(d, "media_type"), _unb64(_get(d, "data"))))
+    if kind == "rref":
+        fp = d.get("fingerprint")
+        if fp is not None and not isinstance(fp, str):
+            raise SerializationError("rref fingerprint must be a string or null")
+        return RRef(Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp))
+    if kind == "rinput":
+        return RInput(_str(d, "param"), _rleaf_from_dict(_get(d, "node")))
+    if kind == "runit":
+        children = _get(d, "children")
+        if not isinstance(children, list):
+            raise SerializationError("runit children must be a list")
+        return RUnit(
+            _str(d, "name"),
+            _str(d, "joiner"),
+            tuple(_rnode_from_dict(c) for c in children),
+        )
+    raise UnknownKind(f"unknown resolved node kind {kind!r}")
+
+
+def resolved_to_dict(rp: ResolvedPrompt) -> dict[str, object]:
+    return {
+        "schema": SCHEMA,
+        "kind": "resolved",
+        "name": rp.name,
+        "selections": dict(rp.selections),
+        "inputs": {k: _value_to_dict(v) for k, v in rp.inputs.items()},
+        "messages": [[role, _rnode_to_dict(root)] for role, root in rp.messages],
+    }
+
+
+def resolved_from_dict(d: Mapping[str, object]) -> ResolvedPrompt:
+    _check_schema(d)
+    if _get(d, "kind") != "resolved":
+        raise UnknownKind(f"expected a resolved prompt, got kind {d.get('kind')!r}")
+    raw_msgs = _get(d, "messages")
+    if not isinstance(raw_msgs, list):
+        raise SerializationError("messages must be a list")
+    messages: list[tuple[str | None, RUnit]] = []
+    for pair in raw_msgs:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise SerializationError("each message must be a [role, node] pair")
+        role, node = pair
+        if role is not None and not isinstance(role, str):
+            raise SerializationError("message role must be a string or null")
+        root = _rnode_from_dict(node)
+        if not isinstance(root, RUnit):
+            raise SerializationError("message root must be a runit")
+        messages.append((role, root))
+    selections = _get(d, "selections")
+    inputs = _get(d, "inputs")
+    if not isinstance(selections, Mapping) or not isinstance(inputs, Mapping):
+        raise SerializationError("selections/inputs must be objects")
+    return ResolvedPrompt(
+        _str(d, "name"),
+        tuple(messages),
+        {str(k): str(v) for k, v in selections.items()},
+        {str(k): _value_from_dict(v) for k, v in inputs.items()},
+    )

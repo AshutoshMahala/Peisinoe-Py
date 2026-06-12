@@ -1,0 +1,87 @@
+{
+  "assembly_full_version": "da78456a604120c9f499107abfe7713e01cd2b73c79c49b8e97519deee5d42a4",
+  "content_shas": {
+    "blob_png": "163f3d436da664cbadc6b00a10e951e97da716a4529027ff02124230737fa0b7",
+    "input": "ddd0ecef85e8bb059e46660cdf7fbf4a647956dd58102a3ee1e43bb094f367bf",
+    "ref": "5fd8803220393fe44ced087beb455d9aa4f8300d2f27c8e7c2766b756e7a1045",
+    "text_hello": "7bd989eaeb8a472b42f273dd0be83058820bcb9536505e16df17da6f3a5dc7f1",
+    "text_raw": "71ecb4dcd816c0918985039f11a5636553f8568d02a60acef542ea592e3f5d9e"
+  },
+  "encoding": [
+    {
+      "hex": "6e",
+      "value": null
+    },
+    {
+      "hex": "693065",
+      "value": 0
+    },
+    {
+      "hex": "6931323365",
+      "value": 123
+    },
+    {
+      "hex": "692d3565",
+      "value": -5
+    },
+    {
+      "hex": "73323a6869",
+      "value": "hi"
+    },
+    {
+      "hex": "73353a636166c3a9",
+      "value": "caf\u00e9"
+    },
+    {
+      "hex": "73343af09f8e89",
+      "value": "\ud83c\udf89"
+    },
+    {
+      "hex": "6c65",
+      "value": []
+    },
+    {
+      "hex": "6465",
+      "value": {}
+    },
+    {
+      "hex": "6c69316573313a6165",
+      "value": [
+        1,
+        "a"
+      ]
+    },
+    {
+      "hex": "6473313a6169326573313a6269316565",
+      "value": {
+        "a": 2,
+        "b": 1
+      }
+    },
+    {
+      "hex": "6473323a6f6e73343a7469657273353a63617365736c6c73343a6672656573313a78656c73333a70726f73313a79656565",
+      "value": {
+        "cases": [
+          [
+            "free",
+            "x"
+          ],
+          [
+            "pro",
+            "y"
+          ]
+        ],
+        "on": "tier"
+      }
+    }
+  ],
+  "hashspec": 1,
+  "resolve": {
+    "instance_hash": "0a4591ff8aff2b1746173f2e66003a291b74b343361445505e4801a8aa62b5c2",
+    "selections": {
+      "SystemPrompt > rules": "pro"
+    },
+    "structure_hash": "aa76488b2c6740eba8e27789ac3d2de03d5d37c2a03b7acb2d3903390ab533dd"
+  },
+  "unit_full_version": "981b3a5cebfb63703706921e9240538aa4ab7327cbd33d634e83347d0e7569ad"
+}

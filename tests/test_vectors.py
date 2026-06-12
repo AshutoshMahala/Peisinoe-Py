@@ -1,0 +1,122 @@
+"""Phase 7 — golden test vectors (the cross-language conformance contract).
+
+``compute_vectors()`` is the single source of truth for the expected
+canonical encodings and hashes. The committed ``testvectors/core.json``
+pins those values: any change to the encoding or hashing makes this test
+fail, which must be accompanied by a HASHSPEC bump and a regenerated file.
+
+Regenerate with::
+
+    python -m tests.gen_vectors    # see tests/gen_vectors.py
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from peisinoe_core import (
+    Assembly,
+    Blob,
+    Input,
+    MessageSpec,
+    Param,
+    Ref,
+    Select,
+    Static,
+    Text,
+    Unit,
+)
+from peisinoe_core.canonical import canonical_encode
+from peisinoe_core.hashing import HASHSPEC
+
+VECTORS_PATH = Path(__file__).resolve().parent.parent / "testvectors" / "core.json"
+
+_ENCODING_VALUES: list[object] = [
+    None,
+    0,
+    123,
+    -5,
+    "hi",
+    "café",
+    "🎉",
+    [],
+    {},
+    [1, "a"],
+    {"b": 1, "a": 2},
+    {"on": "tier", "cases": [["free", "x"], ["pro", "y"]]},
+]
+
+
+def _vector_unit() -> Unit:
+    rules = Select(
+        "rules",
+        on="tier",
+        cases={
+            "free": Static("free", "Be brief."),
+            "pro": Static("pro", Text("Extended, limit {{limit}}.")),
+        },
+        default="free",
+    )
+    return Unit(
+        "SystemPrompt",
+        params=("tier", "name", "img", Param("limit", default="10")),
+        sections=(
+            Static("heading", Text("You assist {{name}}.")),
+            rules,
+            Static("pic", Input("img")),
+        ),
+    )
+
+
+def _vector_assembly() -> Assembly:
+    return Assembly(
+        "support",
+        messages=(
+            MessageSpec(
+                "system",
+                _vector_unit(),
+                bind={"tier": "{{tier}}", "name": "{{name}}", "img": "{{img}}"},
+            ),
+        ),
+    )
+
+
+def compute_vectors() -> dict[str, object]:
+    encoding = [{"value": v, "hex": canonical_encode(v).hex()} for v in _ENCODING_VALUES]
+    content_shas = {
+        "text_hello": Text("hello").sha,
+        "text_raw": Text("x {{y}}", raw=True).sha,
+        "blob_png": Blob("image/png", b"\x89PNG\r\n").sha,
+        "ref": Ref("image/png", "s3://b/x.png", fingerprint="a" * 64).sha,
+        "input": Input("img").sha,
+    }
+    unit = _vector_unit()
+    img = Ref("image/png", "s3://b/pic.png", fingerprint="b" * 64)
+    r = unit.resolve({"tier": "pro", "name": "Ada", "img": img})
+    resolve = {
+        "structure_hash": r.structure_hash,
+        "instance_hash": r.instance_hash,
+        "selections": r.selections,
+    }
+    return {
+        "hashspec": HASHSPEC,
+        "encoding": encoding,
+        "content_shas": content_shas,
+        "unit_full_version": unit.full_version(),
+        "assembly_full_version": _vector_assembly().full_version(),
+        "resolve": resolve,
+    }
+
+
+def test_vectors_match_golden() -> None:
+    assert VECTORS_PATH.exists(), f"missing golden vectors at {VECTORS_PATH}"
+    golden = json.loads(VECTORS_PATH.read_text())
+    assert golden["hashspec"] == HASHSPEC
+    assert compute_vectors() == golden
+
+
+def test_vectors_are_nontrivial() -> None:
+    v = compute_vectors()
+    assert len(v["encoding"]) >= 10  # type: ignore[arg-type]
+    assert len(v["content_shas"]) >= 5  # type: ignore[arg-type]
