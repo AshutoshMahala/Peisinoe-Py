@@ -9,7 +9,8 @@ hash** — identity is fixed at resolve time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from .content import Blob, Ref, Segment, Text
 from .errors import NotTextOnly
@@ -17,14 +18,18 @@ from .observe import ContentLoaded, Materialized, Observer
 from .resolve import RBlob, ResolvedPrompt, RInput, RNode, RRef, RText, RUnit
 from .sources import ContentSource, FileSource
 
+if TYPE_CHECKING:
+    from .redaction import Redactor
+
 _POLICIES = ("eager", "lazy", "hybrid")
 
 
 class Deferred:
     """A not-yet-loaded :class:`~peisinoe_core.content.Ref`. ``load`` is idempotent."""
 
-    def __init__(self, ref: Ref) -> None:
+    def __init__(self, ref: Ref, sensitive: bool = False) -> None:
         self.ref = ref
+        self.sensitive = sensitive
         self._blob: Blob | None = None
 
     @property
@@ -33,11 +38,25 @@ class Deferred:
 
     def load(self, source: ContentSource) -> Blob:
         if self._blob is None:
-            self._blob = Blob(self.ref.media_type, source.open(self.ref))
+            self._blob = Blob(self.ref.media_type, source.open(self.ref), sensitive=self.sensitive)
         return self._blob
 
+    def get_raw(self) -> str:
+        """A text-view descriptor — the bytes load via ``load``."""
+        return f"<{self.ref.media_type}>"
+
+    def get_safe(self, redactor: Redactor | None = None) -> str:
+        """Masked descriptor for a text view: a redaction marker when sensitive."""
+        if not self.sensitive:
+            return f"<{self.ref.media_type}>"
+        from .redaction import REDACT, RedactionContext
+
+        r = redactor or REDACT
+        return r(RedactionContext(value=self.ref, kind="ref", media_type=self.ref.media_type))
+
     def __repr__(self) -> str:
-        return f"Deferred(ref={self.ref.uri!r}, loaded={self.loaded})"
+        uri = "<redacted>" if self.sensitive else repr(self.ref.uri)
+        return f"Deferred(ref={uri}, loaded={self.loaded})"
 
 
 Part = Text | Blob | Deferred
@@ -55,9 +74,9 @@ class _Renderer:
         self.source = source
         self.observer = observer
 
-    def _ref(self, ref: Ref, path: str) -> Part:
+    def _ref(self, ref: Ref, sensitive: bool, path: str) -> Part:
         if self.policy == "eager":
-            blob = Blob(ref.media_type, self.source.open(ref))
+            blob = Blob(ref.media_type, self.source.open(ref), sensitive=sensitive)
             if self.observer is not None:
                 self.observer.on_event(
                     ContentLoaded(
@@ -68,15 +87,16 @@ class _Renderer:
                 )
             return blob
         # lazy and hybrid both defer in v0.1 (hybrid's size threshold is future work)
-        return Deferred(ref)
+        return Deferred(ref, sensitive=sensitive)
 
     def node(self, node: RNode, path: str) -> list[Part]:
         if isinstance(node, RText):
             return [] if node.value == "" else [Text(node.value, segments=node.segments)]
         if isinstance(node, RBlob):
-            return [node.blob]
+            blob = replace(node.blob, sensitive=True) if node.sensitive else node.blob
+            return [blob]
         if isinstance(node, RRef):
-            return [self._ref(node.ref, path)]
+            return [self._ref(node.ref, node.sensitive, path)]
         if isinstance(node, RInput):
             return self.node(node.node, path)
         # RUnit

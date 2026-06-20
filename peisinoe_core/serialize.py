@@ -316,13 +316,19 @@ def _rnode_to_dict(n: RNode) -> dict[str, object]:
             "segments": [[s.text, s.sensitive, s.param] for s in n.segments],
         }
     if isinstance(n, RBlob):
-        return {"kind": "rblob", "media_type": n.blob.media_type, "data": _b64(n.blob.data)}
+        return {
+            "kind": "rblob",
+            "media_type": n.blob.media_type,
+            "data": _b64(n.blob.data),
+            "sensitive": n.sensitive,
+        }
     if isinstance(n, RRef):
         return {
             "kind": "rref",
             "media_type": n.ref.media_type,
             "uri": n.ref.uri,
             "fingerprint": n.ref.fingerprint,
+            "sensitive": n.sensitive,
         }
     if isinstance(n, RInput):
         return {"kind": "rinput", "param": n.param, "node": _rnode_to_dict(n.node)}
@@ -358,12 +364,18 @@ def _rnode_from_dict(d: object) -> RNode:
             segments = (Segment(_str(d, "value")),)
         return RText(_str(d, "literal"), raw, segments)
     if kind == "rblob":
-        return RBlob(Blob(_str(d, "media_type"), _unb64(_get(d, "data"))))
+        return RBlob(
+            Blob(_str(d, "media_type"), _unb64(_get(d, "data"))),
+            sensitive=bool(d.get("sensitive", False)),
+        )
     if kind == "rref":
         fp = d.get("fingerprint")
         if fp is not None and not isinstance(fp, str):
             raise SerializationError("rref fingerprint must be a string or null")
-        return RRef(Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp))
+        return RRef(
+            Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp),
+            sensitive=bool(d.get("sensitive", False)),
+        )
     if kind == "rinput":
         return RInput(_str(d, "param"), _rleaf_from_dict(_get(d, "node")))
     if kind == "runit":

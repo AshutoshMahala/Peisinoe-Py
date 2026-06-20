@@ -76,6 +76,11 @@
     }
   ],
   "hashspec": 1,
+  "opaque_redaction": {
+    "ascii": "<redacted:4cf0343f>",
+    "int": "<redacted:c2dc41b5>",
+    "unicode": "<redacted:8dc8ee3f>"
+  },
   "resolve": {
     "instance_hash": "0a4591ff8aff2b1746173f2e66003a291b74b343361445505e4801a8aa62b5c2",
     "selections": {

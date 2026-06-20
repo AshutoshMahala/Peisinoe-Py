@@ -231,3 +231,55 @@ def test_mixed_bind_hashes_are_input_only() -> None:
     plain = build(False).resolve({"secret": "xyz", "public": "ok"})
     assert marked.structure_hash == plain.structure_hash
     assert marked.instance_hash == plain.instance_hash
+
+
+# --- binary inputs -----------------------------------------------------------
+
+
+def test_sensitive_blob_input_redacts_to_marker() -> None:
+    unit = p.Unit(
+        "U", params=(p.Param("img", sensitive=True),), sections=(p.Static("s", p.Input("img")),)
+    )
+    part = unit.resolve({"img": p.Blob("image/png", b"\x89PNG\r\n")}).materialize()[0].parts[0]
+    assert isinstance(part, p.Blob)
+    assert part.sensitive is True
+    assert part.get_safe() == "[REDACTED]"
+    assert part.get_raw() == "<image/png>"  # a descriptor — never the bytes
+
+
+def test_nonsensitive_blob_input_shows_descriptor() -> None:
+    unit = p.Unit("U", params=("img",), sections=(p.Static("s", p.Input("img")),))
+    part = unit.resolve({"img": p.Blob("image/png", b"x")}).materialize()[0].parts[0]
+    assert part.sensitive is False
+    assert part.get_safe() == "<image/png>"
+
+
+def test_sensitive_ref_input_redacts_lazily() -> None:
+    unit = p.Unit(
+        "U", params=(p.Param("img", sensitive=True),), sections=(p.Static("s", p.Input("img")),)
+    )
+    ref = p.Ref("image/png", "s3://b/x.png", fingerprint="a" * 64)
+    part = unit.resolve({"img": ref}).materialize(policy="lazy")[0].parts[0]
+    assert isinstance(part, p.Deferred)
+    assert part.sensitive is True
+    assert part.get_safe() == "[REDACTED]"
+
+
+# --- safe repr (no accidental leaks via print/log) ---------------------------
+
+
+def test_repr_does_not_leak_sensitive_text() -> None:
+    unit = p.Unit(
+        "U",
+        params=(p.Param("email", sensitive=True),),
+        sections=(p.Static("s", p.Text("E {{email}}")),),
+    )
+    part = unit.resolve({"email": "ada@x.com"}).materialize()[0].parts[0]
+    assert "ada@x.com" not in repr(part)
+    assert "[REDACTED]" in repr(part)
+
+
+def test_repr_blob_never_dumps_bytes() -> None:
+    b = p.Blob("image/png", b"\x89PNG\r\n secret-bytes")
+    assert "secret-bytes" not in repr(b)
+    assert "image/png" in repr(b)

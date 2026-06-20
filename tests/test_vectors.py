@@ -21,11 +21,13 @@ from peisinoe_core import (
     Input,
     MessageSpec,
     Param,
+    RedactionContext,
     Ref,
     Select,
     Static,
     Text,
     Unit,
+    opaque_id,
 )
 from peisinoe_core.canonical import canonical_encode
 from peisinoe_core.hashing import HASHSPEC
@@ -99,6 +101,12 @@ def compute_vectors() -> dict[str, object]:
         "instance_hash": r.instance_hash,
         "selections": r.selections,
     }
+    # opaque_id tokens — the cross-language lock for the correlatable redactor.
+    opaque_redaction = {
+        "ascii": opaque_id(RedactionContext(value="ada@example.com", kind="text")),
+        "unicode": opaque_id(RedactionContext(value="café", kind="text")),
+        "int": opaque_id(RedactionContext(value=42, kind="text")),
+    }
     return {
         "hashspec": HASHSPEC,
         "encoding": encoding,
@@ -106,6 +114,7 @@ def compute_vectors() -> dict[str, object]:
         "unit_full_version": unit.full_version(),
         "assembly_full_version": _vector_assembly().full_version(),
         "resolve": resolve,
+        "opaque_redaction": opaque_redaction,
     }
 
 
@@ -120,3 +129,4 @@ def test_vectors_are_nontrivial() -> None:
     v = compute_vectors()
     assert len(v["encoding"]) >= 10  # type: ignore[arg-type]
     assert len(v["content_shas"]) >= 5  # type: ignore[arg-type]
+    assert len(v["opaque_redaction"]) >= 3  # type: ignore[arg-type]

@@ -75,6 +75,7 @@ class RText:
 @dataclass(frozen=True)
 class RBlob:
     blob: Blob
+    sensitive: bool = False  # per-occurrence taint; not in struct/inst (out of hash)
 
     def struct(self) -> object:
         return {"blob": self.blob.fingerprint}
@@ -86,6 +87,7 @@ class RBlob:
 @dataclass(frozen=True)
 class RRef:
     ref: Ref
+    sensitive: bool = False  # per-occurrence taint; not in struct/inst (out of hash)
 
     def _fp(self) -> str:
         if self.ref.fingerprint is None:
@@ -135,28 +137,32 @@ RNode = RText | RBlob | RRef | RInput | RUnit
 # --- Resolution -------------------------------------------------------------
 
 
-# A resolution frame maps each param to its resolved value. Text values are a
-# tuple of Segments — taint lives *in* the spans (per value), so it survives
-# binds with no separate taint set. Binary values are the Blob/Ref as-is
-# (binary taint is deferred along with binary redaction).
-ScopeValue = tuple[Segment, ...] | Blob | Ref
+@dataclass(frozen=True)
+class _Binary:
+    """A binary scope value (Blob/Ref) plus its taint — internal to resolution."""
+
+    value: Blob | Ref
+    sensitive: bool = False
+
+
+# A resolution frame maps each param to its resolved value: text is a tuple of
+# Segments (taint per span, survives binds); binary is a _Binary (Blob/Ref +
+# taint). Taint lives in the value — there is no separate taint set.
+ScopeValue = tuple[Segment, ...] | _Binary
 Scope = Mapping[str, ScopeValue]
 
 
 def _to_scope_value(value: Value, param: str | None, tainted: bool) -> ScopeValue:
-    """Wrap a raw input/default value as a scope value (text → one segment)."""
+    """Wrap a raw input/default value as a scope value."""
     if isinstance(value, (Blob, Ref)):
-        return value  # binary; taint deferred with binary redaction
+        return _Binary(value, tainted)
     return (Segment(str(value), tainted, param),)
 
 
 def _mark_sensitive(val: ScopeValue) -> ScopeValue:
-    """Taint every text span (flips the bool, *preserves* the source param).
-
-    No-op on binary — binary taint is not represented yet (follow-up).
-    """
-    if isinstance(val, (Blob, Ref)):
-        return val
+    """Taint a scope value, preserving structure (source param / binary value)."""
+    if isinstance(val, _Binary):
+        return _Binary(val.value, True)
     return tuple(Segment(s.text, True, s.param) for s in val)
 
 
@@ -191,10 +197,10 @@ def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
         if name not in scope:
             raise PlaceholderUnbound(f"placeholder {{{{{name}}}}} is unbound", section_path=path)
         v = scope[name]
-        if isinstance(v, (Blob, Ref)):
+        if isinstance(v, _Binary):
             raise PlaceholderTypeError(
                 f"placeholder {{{{{name}}}}} is embedded in text but bound to "
-                f"{type(v).__name__}; only scalars can be substituted into text",
+                f"{type(v.value).__name__}; only scalars can be substituted into text",
                 section_path=path,
             )
         segs.extend(v)  # splice the value's segments — per-span taint + source param survive
@@ -272,10 +278,10 @@ class _Resolver:
                     f"Input references unbound param {part.param!r}", section_path=path
                 )
             v = scope[part.param]
-            if isinstance(v, Blob):
-                return RInput(part.param, RBlob(v))  # binary redaction: follow-up
-            if isinstance(v, Ref):
-                return RInput(part.param, RRef(v))  # binary redaction: follow-up
+            if isinstance(v, _Binary):
+                if isinstance(v.value, Blob):
+                    return RInput(part.param, RBlob(v.value, sensitive=v.sensitive))
+                return RInput(part.param, RRef(v.value, sensitive=v.sensitive))
             return RInput(part.param, RText("", True, v))  # text value: splice its segments
         raise TypeError(f"unknown content part: {type(part).__name__}")  # pragma: no cover
 
@@ -290,9 +296,9 @@ class _Resolver:
         if on not in scope:
             raise PlaceholderUnbound(f"Select selects on unbound param {on!r}", section_path=path)
         value = scope[on]
-        if isinstance(value, (Blob, Ref)):
+        if isinstance(value, _Binary):
             raise UnselectableInput(
-                f"Select {section.name!r} selects on {type(value).__name__}; "
+                f"Select {section.name!r} selects on {type(value.value).__name__}; "
                 f"only scalars can be branch keys",
                 section_path=path,
             )

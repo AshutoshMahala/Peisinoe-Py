@@ -82,6 +82,11 @@ class Text:
             for s in self.segments
         )
 
+    def __repr__(self) -> str:
+        # Never leak a sensitive value through an accidental print/log.
+        shown = self.get_safe() if self.segments else self.text
+        return f"Text({shown!r}, raw={self.raw})"
+
 
 @dataclass(frozen=True)
 class Blob:
@@ -89,6 +94,9 @@ class Blob:
 
     media_type: str
     data: bytes
+    # Non-identity, output-only taint (set during materialization); excluded
+    # from __eq__/__hash__ and from .sha, like Text.segments.
+    sensitive: bool = field(default=False, compare=False)
 
     @cached_property
     def fingerprint(self) -> str:
@@ -101,6 +109,23 @@ class Blob:
         # the bytes, so large blobs are not re-hashed in two places, and a
         # Blob and a Ref to the same bytes hash symmetrically (modulo tag).
         return hash_value("blob", {"media_type": self.media_type, "fingerprint": self.fingerprint})
+
+    def get_raw(self) -> str:
+        """A text-view descriptor — binary has no text; the bytes are in ``data``."""
+        return f"<{self.media_type}>"
+
+    def get_safe(self, redactor: Redactor | None = None) -> str:
+        """Masked descriptor for a text view: a redaction marker when sensitive."""
+        if not self.sensitive:
+            return f"<{self.media_type}>"
+        from .redaction import REDACT, RedactionContext
+
+        r = redactor or REDACT
+        return r(RedactionContext(value=self, kind="blob", media_type=self.media_type))
+
+    def __repr__(self) -> str:
+        tag = ", sensitive" if self.sensitive else ""
+        return f"Blob({self.media_type!r}, {len(self.data)} bytes{tag})"
 
 
 @dataclass(frozen=True)
