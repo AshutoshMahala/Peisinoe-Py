@@ -135,6 +135,31 @@ RNode = RText | RBlob | RRef | RInput | RUnit
 # --- Resolution -------------------------------------------------------------
 
 
+# A resolution frame maps each param to its resolved value. Text values are a
+# tuple of Segments — taint lives *in* the spans (per value), so it survives
+# binds with no separate taint set. Binary values are the Blob/Ref as-is
+# (binary taint is deferred along with binary redaction).
+ScopeValue = tuple[Segment, ...] | Blob | Ref
+Scope = Mapping[str, ScopeValue]
+
+
+def _to_scope_value(value: Value, param: str | None, tainted: bool) -> ScopeValue:
+    """Wrap a raw input/default value as a scope value (text → one segment)."""
+    if isinstance(value, (Blob, Ref)):
+        return value  # binary; taint deferred with binary redaction
+    return (Segment(str(value), tainted, param),)
+
+
+def _mark_sensitive(val: ScopeValue) -> ScopeValue:
+    """Taint every text span (flips the bool, *preserves* the source param).
+
+    No-op on binary — binary taint is not represented yet (follow-up).
+    """
+    if isinstance(val, (Blob, Ref)):
+        return val
+    return tuple(Segment(s.text, True, s.param) for s in val)
+
+
 def _check_value(name: str, v: object, where: str) -> Value:
     if isinstance(v, bool):
         raise InvalidInputType(
@@ -151,9 +176,7 @@ def _check_value(name: str, v: object, where: str) -> Value:
     return v
 
 
-def _split_segments(
-    text: str, scope: Mapping[str, Value], sensitive: set[str], path: str
-) -> tuple[Segment, ...]:
+def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
     """Split ``text`` at each ``{{placeholder}}`` into literal + value segments.
 
     Each substituted span keeps its source param and taint, so redaction can
@@ -174,20 +197,20 @@ def _split_segments(
                 f"{type(v).__name__}; only scalars can be substituted into text",
                 section_path=path,
             )
-        segs.append(Segment(str(v), name in sensitive, name))
+        segs.extend(v)  # splice the value's segments — per-span taint + source param survive
         pos = m.end()
     if pos < len(text):
         segs.append(Segment(text[pos:]))
     return tuple(segs)
 
 
-def _resolve_bind_value(
-    expr: Value, scope: Mapping[str, Value], sensitive: set[str], path: str
-) -> tuple[Value, bool]:
-    """Resolve a bind expression to ``(value, is_sensitive)``.
+def _resolve_bind_value(expr: Value, scope: Scope, path: str) -> ScopeValue:
+    """Resolve a bind expression to a scope value, taint carried in the spans.
 
-    A whole-placeholder forwards the value *and its taint*; an embedded
-    placeholder yields a string tainted if any substituted span was.
+    A whole-placeholder forwards the value intact (its segments keep their
+    taint); an embedded placeholder splices, so a bind mixing sensitive +
+    non-sensitive values stays fine-grained downstream — each span keeps its
+    own taint and source param.
     """
     if isinstance(expr, str):
         whole = whole_placeholder(expr)
@@ -196,10 +219,9 @@ def _resolve_bind_value(
                 raise PlaceholderUnbound(
                     f"bind references unbound param {whole!r}", section_path=path
                 )
-            return scope[whole], whole in sensitive  # forward value + taint
-        segs = _split_segments(expr, scope, sensitive, path)
-        return "".join(s.text for s in segs), any(s.sensitive for s in segs)
-    return expr, False
+            return scope[whole]  # forward intact — taint lives in the value
+        return _split_segments(expr, scope, path)
+    return _to_scope_value(expr, None, False)  # a literal Blob/Ref/scalar bind value
 
 
 def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, Value], set[str]]:
@@ -221,35 +243,25 @@ class _Resolver:
         self.observer = observer
 
     def child_scope(
-        self,
-        unit: Unit,
-        bind: Mapping[str, Value],
-        scope: Mapping[str, Value],
-        sensitive: set[str],
-        path: str,
-    ) -> tuple[dict[str, Value], set[str]]:
-        out: dict[str, Value] = {}
-        out_sensitive: set[str] = set()
+        self, unit: Unit, bind: Mapping[str, Value], scope: Scope, path: str
+    ) -> Scope:
+        out: dict[str, ScopeValue] = {}
         for p in unit.params:
             if p.name in bind:
-                val, is_sensitive = _resolve_bind_value(bind[p.name], scope, sensitive, path)
-                out[p.name] = val
-                if is_sensitive or p.sensitive:
-                    out_sensitive.add(p.name)
+                val = _resolve_bind_value(bind[p.name], scope, path)
             else:
                 # coverage guarantees required params are bound; this is a default
-                out[p.name] = p.default  # type: ignore[assignment]
-                if p.sensitive:
-                    out_sensitive.add(p.name)
-        return out, out_sensitive
+                val = _to_scope_value(p.default, p.name, False)  # type: ignore[arg-type]
+            if p.sensitive:  # child declares it sensitive → taint the whole bound value
+                val = _mark_sensitive(val)
+            out[p.name] = val
+        return out
 
-    def resolve_part(
-        self, part: object, scope: Mapping[str, Value], sensitive: set[str], path: str
-    ) -> RNode:
+    def resolve_part(self, part: object, scope: Scope, path: str) -> RNode:
         if isinstance(part, Text):
             if part.raw:
                 return RText(part.text, True, (Segment(part.text),))
-            return RText(part.text, False, _split_segments(part.text, scope, sensitive, path))
+            return RText(part.text, False, _split_segments(part.text, scope, path))
         if isinstance(part, Blob):
             return RBlob(part)
         if isinstance(part, Ref):
@@ -260,24 +272,19 @@ class _Resolver:
                     f"Input references unbound param {part.param!r}", section_path=path
                 )
             v = scope[part.param]
-            is_sensitive = part.param in sensitive or part.sensitive
             if isinstance(v, Blob):
                 return RInput(part.param, RBlob(v))  # binary redaction: follow-up
             if isinstance(v, Ref):
                 return RInput(part.param, RRef(v))  # binary redaction: follow-up
-            return RInput(part.param, RText("", True, (Segment(str(v), is_sensitive, part.param),)))
+            return RInput(part.param, RText("", True, v))  # text value: splice its segments
         raise TypeError(f"unknown content part: {type(part).__name__}")  # pragma: no cover
 
-    def resolve_section(
-        self, section: Section, scope: Mapping[str, Value], sensitive: set[str], path: str
-    ) -> list[RNode]:
+    def resolve_section(self, section: Section, scope: Scope, path: str) -> list[RNode]:
         if isinstance(section, Static):
-            return [self.resolve_part(p, scope, sensitive, path) for p in section.parts]
+            return [self.resolve_part(p, scope, path) for p in section.parts]
         if isinstance(section, Child):
-            cscope, csensitive = self.child_scope(
-                section.unit, section.bind, scope, sensitive, path
-            )
-            return [self.resolve_unit(section.unit, cscope, csensitive, path)]
+            cscope = self.child_scope(section.unit, section.bind, scope, path)
+            return [self.resolve_unit(section.unit, cscope, path)]
         # Select
         on = section.on
         if on not in scope:
@@ -289,7 +296,7 @@ class _Resolver:
                 f"only scalars can be branch keys",
                 section_path=path,
             )
-        key = str(value)
+        key = "".join(s.text for s in value)  # join segments → branch key (taint irrelevant)
         if key in section.cases:
             chosen = key
         elif section.default is not None:
@@ -302,16 +309,12 @@ class _Resolver:
         self.selections[path] = chosen
         if self.observer is not None:
             self.observer.on_event(BranchSelected(section_path=path, on=on, case_key=chosen))
-        return self.resolve_section(section.cases[chosen], scope, sensitive, f"{path} > {chosen}")
+        return self.resolve_section(section.cases[chosen], scope, f"{path} > {chosen}")
 
-    def resolve_unit(
-        self, unit: Unit, scope: Mapping[str, Value], sensitive: set[str], path: str
-    ) -> RUnit:
+    def resolve_unit(self, unit: Unit, scope: Scope, path: str) -> RUnit:
         children: list[RNode] = []
         for section in unit.sections:
-            children.extend(
-                self.resolve_section(section, scope, sensitive, f"{path} > {section.name}")
-            )
+            children.extend(self.resolve_section(section, scope, f"{path} > {section.name}"))
         return RUnit(unit.name, unit.joiner, tuple(children))
 
 
@@ -340,17 +343,16 @@ def resolve_unit(
                 f"required param {p.name!r} of unit {unit.name!r} was not provided",
                 section_path=unit.name,
             )
-    scope: dict[str, Value] = {}
-    sensitive: set[str] = set()
+    scope: dict[str, ScopeValue] = {}
     for p in unit.params:
-        scope[p.name] = checked.get(p.name, p.default)  # type: ignore[assignment]
-        if p.sensitive or p.name in wrapped:
-            sensitive.add(p.name)
+        raw = checked.get(p.name, p.default)
+        tainted = p.sensitive or p.name in wrapped
+        scope[p.name] = _to_scope_value(raw, p.name, tainted)  # type: ignore[arg-type]
 
     if observer is not None:
         observer.on_event(ResolveBegan(name=unit.name, input_names=tuple(sorted(checked))))
     r = _Resolver(observer)
-    root = r.resolve_unit(unit, scope, sensitive, unit.name)
+    root = r.resolve_unit(unit, scope, unit.name)
     rp = ResolvedPrompt(unit.name, ((None, root),), dict(r.selections), dict(checked))
     _emit_resolved(observer, rp)
     return rp
@@ -371,11 +373,14 @@ def resolve_assembly(
     if observer is not None:
         observer.on_event(ResolveBegan(name=assembly.name, input_names=tuple(sorted(checked))))
     r = _Resolver(observer)
+    top: dict[str, ScopeValue] = {
+        name: _to_scope_value(value, name, name in wrapped) for name, value in checked.items()
+    }
     messages: list[tuple[str | None, RUnit]] = []
     for i, m in enumerate(assembly.messages):
         path = f"[{i}:{m.role}] {m.unit.name}"
-        cscope, csensitive = r.child_scope(m.unit, m.bind, checked, wrapped, path)
-        messages.append((m.role, r.resolve_unit(m.unit, cscope, csensitive, path)))
+        cscope = r.child_scope(m.unit, m.bind, top, path)
+        messages.append((m.role, r.resolve_unit(m.unit, cscope, path)))
     rp = ResolvedPrompt(assembly.name, tuple(messages), dict(r.selections), dict(checked))
     _emit_resolved(observer, rp)
     return rp

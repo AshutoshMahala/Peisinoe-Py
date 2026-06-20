@@ -101,7 +101,7 @@ def _content_to_dict(c: Content) -> dict[str, object]:
             "fingerprint": c.fingerprint,
         }
     if isinstance(c, Input):
-        return {"kind": "input", "param": c.param, "sensitive": c.sensitive}
+        return {"kind": "input", "param": c.param}
     raise SerializationError(f"unknown content: {type(c).__name__}")  # pragma: no cover
 
 
@@ -120,7 +120,7 @@ def _content_from_dict(d: object) -> Content:
             raise SerializationError("ref fingerprint must be a string or null")
         return Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp)
     if kind == "input":
-        return Input(_str(d, "param"), sensitive=bool(d.get("sensitive", False)))
+        return Input(_str(d, "param"))
     raise UnknownKind(f"unknown content kind {kind!r}")
 
 

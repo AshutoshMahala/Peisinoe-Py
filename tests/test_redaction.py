@@ -139,3 +139,95 @@ def test_roundtrip_preserves_sensitivity() -> None:
     r2 = p.ResolvedPrompt.from_dict(json.loads(json.dumps(r.to_dict())))
     assert r2.instance_hash == r.instance_hash
     assert _only_part(r2).get_safe() == "E [REDACTED]"
+
+
+# --- granularity: direct text is fine-grained; binds are conservative --------
+
+
+def test_direct_text_is_fine_grained() -> None:
+    # Each placeholder is its own segment: only the sensitive value is masked.
+    unit = p.Unit(
+        "U",
+        params=(p.Param("secret", sensitive=True), "public"),
+        sections=(p.Static("s", p.Text("{{secret}}-{{public}}")),),
+    )
+    part = _only_part(unit.resolve({"secret": "xyz", "public": "ok"}))
+    assert part.get_raw() == "xyz-ok"
+    assert part.get_safe() == "[REDACTED]-ok"
+
+
+def test_bind_mixing_sensitivities_is_fine_grained() -> None:
+    # Taint travels in the segments, so a bind mixing a sensitive + non-sensitive
+    # span stays fine-grained in the child — only the secret is masked.
+    child = p.Unit("C", params=("v",), sections=(p.Static("s", p.Text("v={{v}}")),))
+    parent = p.Unit(
+        "P",
+        params=(p.Param("secret", sensitive=True), "public"),
+        sections=(p.Child("c", child, bind={"v": "{{secret}}-{{public}}"}),),
+    )
+    part = _only_part(parent.resolve({"secret": "xyz", "public": "ok"}))
+    assert part.get_raw() == "v=xyz-ok"
+    assert part.get_safe() == "v=[REDACTED]-ok"  # only the secret span
+
+
+def test_taint_survives_grandchild_forwarding() -> None:
+    # secret → v (child) → w (grandchild), mixed with a non-sensitive span the
+    # whole way down — granularity holds across two bind hops.
+    grand = p.Unit("G", params=("w",), sections=(p.Static("s", p.Text("w={{w}}")),))
+    child = p.Unit(
+        "C",
+        params=("v",),
+        sections=(p.Child("g", grand, bind={"w": "{{v}}!"}),),
+    )
+    parent = p.Unit(
+        "P",
+        params=(p.Param("secret", sensitive=True), "public"),
+        sections=(p.Child("c", child, bind={"v": "{{secret}}-{{public}}"}),),
+    )
+    part = _only_part(parent.resolve({"secret": "xyz", "public": "ok"}))
+    assert part.get_raw() == "w=xyz-ok!"
+    assert part.get_safe() == "w=[REDACTED]-ok!"
+
+
+def test_child_declared_sensitive_taints_literal_bind() -> None:
+    # The child param is declared sensitive; a literal bind value gets masked.
+    child = p.Unit(
+        "C", params=(p.Param("v", sensitive=True),), sections=(p.Static("s", p.Text("v={{v}}")),)
+    )
+    parent = p.Unit("P", sections=(p.Child("c", child, bind={"v": "literal"}),))
+    part = _only_part(parent.resolve({}))
+    assert part.get_raw() == "v=literal"
+    assert part.get_safe() == "v=[REDACTED]"
+
+
+def test_redactor_sees_source_param_across_mixed_bind() -> None:
+    # Spliced spans keep their SOURCE param (secret / public), not the relay
+    # name v — a custom redactor keys on what the data is.
+    child = p.Unit("C", params=("v",), sections=(p.Static("s", p.Text("v={{v}}")),))
+    parent = p.Unit(
+        "P",
+        params=(p.Param("secret", sensitive=True), "public"),
+        sections=(p.Child("c", child, bind={"v": "{{secret}}-{{public}}"}),),
+    )
+    part = _only_part(parent.resolve({"secret": "xyz", "public": "ok"}))
+
+    def mask(ctx: p.RedactionContext) -> str:
+        return f"<{ctx.param}>"
+
+    assert part.get_safe(mask) == "v=<secret>-ok"
+
+
+def test_mixed_bind_hashes_are_input_only() -> None:
+    # Marking a bound source param sensitive must not move any hash.
+    def build(secret_sensitive: bool) -> p.Unit:
+        child = p.Unit("C", params=("v",), sections=(p.Static("s", p.Text("v={{v}}")),))
+        return p.Unit(
+            "P",
+            params=(p.Param("secret", sensitive=secret_sensitive), "public"),
+            sections=(p.Child("c", child, bind={"v": "{{secret}}-{{public}}"}),),
+        )
+
+    marked = build(True).resolve({"secret": "xyz", "public": "ok"})
+    plain = build(False).resolve({"secret": "xyz", "public": "ok"})
+    assert marked.structure_hash == plain.structure_hash
+    assert marked.instance_hash == plain.instance_hash

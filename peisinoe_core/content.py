@@ -138,12 +138,9 @@ class Input:
     """
 
     param: str
-    sensitive: bool = False  # taint; never hashed (see redaction.py)
 
     @cached_property
     def sha(self) -> str:
-        # `sensitive` is intentionally excluded: the model receives the real
-        # value, so a marked and unmarked Input share one identity.
         return hash_value("input", {"param": self.param})
 
 
