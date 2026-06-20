@@ -42,6 +42,7 @@ _TAGS = frozenset(
         "message",
         "structure",
         "instance",
+        "redact",
     }
 )
 

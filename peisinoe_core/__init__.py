@@ -36,6 +36,7 @@ from .observe import (
     ResolveBegan,
     Resolved,
 )
+from .redaction import REDACT, RedactionContext, Redactor, Sensitive, opaque_id, sensitive
 from .resolve import ResolvedPrompt
 from .sections import Child, Param, Section, Select, Static
 from .sources import ContentSource, FileSource
@@ -47,6 +48,7 @@ __version__ = "0.1.0"
 __all__ = [
     "HASHSPEC",
     "NAMESPACE",
+    "REDACT",
     "Assembly",
     "Blob",
     "BranchSelected",
@@ -66,6 +68,8 @@ __all__ = [
     "Observer",
     "Param",
     "Part",
+    "RedactionContext",
+    "Redactor",
     "Ref",
     "ResolveBegan",
     "Resolved",
@@ -74,6 +78,7 @@ __all__ = [
     "Scalar",
     "Section",
     "Select",
+    "Sensitive",
     "Sequence",
     "Severity",
     "Static",
@@ -85,4 +90,6 @@ __all__ = [
     "errors",
     "materialize",
     "materialize_text",
+    "opaque_id",
+    "sensitive",
 ]

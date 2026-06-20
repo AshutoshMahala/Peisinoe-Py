@@ -29,6 +29,7 @@ class Param:
 
     name: str
     default: Scalar | None = None
+    sensitive: bool = False  # taint; never hashed (see redaction.py)
 
 
 def _default_canonical(default: Scalar | None) -> object:
