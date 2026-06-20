@@ -12,14 +12,33 @@ Every part is frozen and exposes ``.sha``, the per-node Merkle primitive.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from .errors import InvalidInputType, UnhashableContent
 from .hashing import hash_value
 
+if TYPE_CHECKING:
+    from .redaction import Redactor
+
 # Scalar input/bind/default values vs. the full value set a hole may hold.
 Scalar = str | int
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A span of resolved text — a literal chunk or a substituted value.
+
+    ``sensitive`` marks a substituted span whose param carried taint; ``param``
+    is the source param of a substituted span (``None`` for literal chunks).
+    Segments live only on *materialized* text and never enter a hash — they
+    drive targeted redaction (see :meth:`Text.get_safe`).
+    """
+
+    text: str
+    sensitive: bool = False
+    param: str | None = None
 
 
 @dataclass(frozen=True)
@@ -28,14 +47,40 @@ class Text:
 
     ``raw=True`` skips substitution entirely — the part may contain literal
     ``{{`` (template examples, brace-heavy JSON) with no escaping.
+
+    A *materialized* text part also carries ``segments`` (literal + value
+    spans with taint); a *template* text leaves it ``None``. Segments never
+    enter :attr:`sha` — identity is over ``text`` only.
     """
 
     text: str
     raw: bool = False
+    # Non-identity metadata: excluded from __eq__/__hash__ (like .sha, keyed on
+    # text+raw) and never serialized into a hash.
+    segments: tuple[Segment, ...] | None = field(default=None, compare=False)
 
     @cached_property
     def sha(self) -> str:
         return hash_value("text", {"raw": 1 if self.raw else 0, "text": self.text})
+
+    def get_raw(self) -> str:
+        """The real text — a deliberate, auditable exposure of any sensitive value."""
+        return self.text
+
+    def get_safe(self, redactor: Redactor | None = None) -> str:
+        """The text with sensitive spans masked by ``redactor`` (default ``[REDACTED]``).
+
+        The safe view, for logs and displays; non-sensitive spans pass through.
+        """
+        if not self.segments:
+            return self.text
+        from .redaction import REDACT, RedactionContext
+
+        r = redactor or REDACT
+        return "".join(
+            r(RedactionContext(value=s.text, kind="text", param=s.param)) if s.sensitive else s.text
+            for s in self.segments
+        )
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .content import Blob, Ref, Text
+from .content import Blob, Ref, Segment, Text
 from .errors import NotTextOnly
 from .observe import ContentLoaded, Materialized, Observer
 from .resolve import RBlob, ResolvedPrompt, RInput, RNode, RRef, RText, RUnit
@@ -72,7 +72,7 @@ class _Renderer:
 
     def node(self, node: RNode, path: str) -> list[Part]:
         if isinstance(node, RText):
-            return [] if node.value == "" else [Text(node.value)]
+            return [] if node.value == "" else [Text(node.value, segments=node.segments)]
         if isinstance(node, RBlob):
             return [node.blob]
         if isinstance(node, RRef):
@@ -90,18 +90,25 @@ class _Renderer:
 
 
 def _collapse(parts: list[Part], joiner: str) -> list[Part]:
-    """Merge runs of consecutive Text parts with ``joiner``; pass others through."""
+    """Merge runs of consecutive Text parts, concatenating their segments so
+    per-value taint survives the merge; pass non-text parts through."""
     out: list[Part] = []
-    buf: list[str] = []
+    buf: list[Text] = []
 
     def flush() -> None:
-        if buf:
-            out.append(Text(joiner.join(buf)))
-            buf.clear()
+        if not buf:
+            return
+        segs: list[Segment] = []
+        for i, t in enumerate(buf):
+            if i:
+                segs.append(Segment(joiner))
+            segs.extend(t.segments if t.segments else (Segment(t.text),))
+        out.append(Text("".join(s.text for s in segs), segments=tuple(segs)))
+        buf.clear()
 
     for p in parts:
         if isinstance(p, Text):
-            buf.append(p.text)
+            buf.append(p)
         else:
             flush()
             out.append(p)

@@ -16,6 +16,7 @@ from .content import Input, Text, Value
 from .errors import DuplicateSection, UndeclaredPlaceholder
 from .hashing import hash_value
 from .observe import Observer
+from .redaction import Sensitive
 from .sections import (
     Child,
     Param,
@@ -128,7 +129,7 @@ class Unit:
 
     def resolve(
         self,
-        inputs: Mapping[str, Value] | None = None,
+        inputs: Mapping[str, Value | Sensitive] | None = None,
         *,
         observer: Observer | None = None,
     ) -> ResolvedPrompt:
@@ -204,7 +205,7 @@ class Assembly:
 
     def resolve(
         self,
-        inputs: Mapping[str, Value] | None = None,
+        inputs: Mapping[str, Value | Sensitive] | None = None,
         *,
         observer: Observer | None = None,
     ) -> ResolvedPrompt:

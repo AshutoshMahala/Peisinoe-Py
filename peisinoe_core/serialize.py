@@ -15,7 +15,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Mapping
 
-from .content import Blob, Content, Input, Ref, Text, Value
+from .content import Blob, Content, Input, Ref, Segment, Text, Value
 from .errors import SerializationError, UnknownKind
 from .resolve import RBlob, ResolvedPrompt, RInput, RLeaf, RNode, RRef, RText, RUnit
 from .sections import Child, Param, Section, Select, Static
@@ -101,7 +101,7 @@ def _content_to_dict(c: Content) -> dict[str, object]:
             "fingerprint": c.fingerprint,
         }
     if isinstance(c, Input):
-        return {"kind": "input", "param": c.param}
+        return {"kind": "input", "param": c.param, "sensitive": c.sensitive}
     raise SerializationError(f"unknown content: {type(c).__name__}")  # pragma: no cover
 
 
@@ -120,7 +120,7 @@ def _content_from_dict(d: object) -> Content:
             raise SerializationError("ref fingerprint must be a string or null")
         return Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp)
     if kind == "input":
-        return Input(_str(d, "param"))
+        return Input(_str(d, "param"), sensitive=bool(d.get("sensitive", False)))
     raise UnknownKind(f"unknown content kind {kind!r}")
 
 
@@ -186,7 +186,11 @@ def _section_from_dict(d: object) -> Section:
 
 
 def _param_to_dict(p: Param) -> dict[str, object]:
-    return {"name": p.name, "default": None if p.default is None else _value_to_dict(p.default)}
+    return {
+        "name": p.name,
+        "default": None if p.default is None else _value_to_dict(p.default),
+        "sensitive": p.sensitive,
+    }
 
 
 def _param_from_dict(d: object) -> Param:
@@ -196,7 +200,7 @@ def _param_from_dict(d: object) -> Param:
     parsed: object = None if default is None else _value_from_dict(default)
     if parsed is not None and not isinstance(parsed, (str, int)):
         raise SerializationError("param default must be a scalar or null")
-    return Param(_str(d, "name"), default=parsed)
+    return Param(_str(d, "name"), default=parsed, sensitive=bool(d.get("sensitive", False)))
 
 
 # --- Unit / Assembly --------------------------------------------------------
@@ -290,9 +294,27 @@ def assembly_from_dict(d: Mapping[str, object]) -> Assembly:
 # --- ResolvedPrompt (compiled artifact) ------------------------------------
 
 
+def _segment_from_dict(s: object) -> Segment:
+    if not isinstance(s, list) or len(s) != 3:
+        raise SerializationError("segment must be [text, sensitive, param]")
+    text, sens, param = s
+    if not isinstance(text, str):
+        raise SerializationError("segment text must be a string")
+    if not isinstance(sens, bool):
+        raise SerializationError("segment sensitive must be a bool")
+    if param is not None and not isinstance(param, str):
+        raise SerializationError("segment param must be a string or null")
+    return Segment(text, sens, param)
+
+
 def _rnode_to_dict(n: RNode) -> dict[str, object]:
     if isinstance(n, RText):
-        return {"kind": "rtext", "literal": n.literal, "raw": n.raw, "value": n.value}
+        return {
+            "kind": "rtext",
+            "literal": n.literal,
+            "raw": n.raw,
+            "segments": [[s.text, s.sensitive, s.param] for s in n.segments],
+        }
     if isinstance(n, RBlob):
         return {"kind": "rblob", "media_type": n.blob.media_type, "data": _b64(n.blob.data)}
     if isinstance(n, RRef):
@@ -326,7 +348,15 @@ def _rnode_from_dict(d: object) -> RNode:
         raise SerializationError("resolved node must be an object")
     kind = _get(d, "kind")
     if kind == "rtext":
-        return RText(_str(d, "literal"), bool(d.get("raw", False)), _str(d, "value"))
+        raw = bool(d.get("raw", False))
+        if "segments" in d:
+            raw_segs = _get(d, "segments")
+            if not isinstance(raw_segs, list):
+                raise SerializationError("rtext segments must be a list")
+            segments = tuple(_segment_from_dict(s) for s in raw_segs)
+        else:  # back-compat: a flat value is one literal segment
+            segments = (Segment(_str(d, "value")),)
+        return RText(_str(d, "literal"), raw, segments)
     if kind == "rblob":
         return RBlob(Blob(_str(d, "media_type"), _unb64(_get(d, "data"))))
     if kind == "rref":
