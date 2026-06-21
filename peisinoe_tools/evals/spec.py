@@ -1,0 +1,100 @@
+"""Eval specs — *what* is tested and *which* variants it targets.
+
+A :class:`Target` is a declarative tag predicate over the opaque labels the core
+collects per reachable config; an :class:`EvalSpec` pairs a target with a stable
+metric name, a hashable scorer identity, and a dataset version. Neither runs a
+model — these are pure, content-addressable descriptions (Tier 1, see
+``architecture/EvalsTier1Plan.md``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# A value canonical_encode accepts: None | int | str | list | dict[str, ...].
+# NOT float or bool (canonical rejects them — encode decimals as str, bools as
+# 1/0) and NOT an arbitrary object (e.g. an accidental callable). Documentation
+# alias; ``_check_identity`` enforces it at runtime.
+IdentityValue = object
+
+
+def _check_identity(value: object, *, where: str) -> None:
+    """Raise a clear error unless ``value`` is a canonical :data:`IdentityValue`."""
+    if isinstance(value, bool):  # before int — bool subclasses int
+        raise TypeError(f"{where}: bool is not allowed (encode as 1/0)")
+    if value is None or isinstance(value, (int, str)):
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _check_identity(item, where=where)
+        return
+    if isinstance(value, dict):
+        for key, val in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{where}: dict keys must be str, got {type(key).__name__}")
+            _check_identity(val, where=where)
+        return
+    if isinstance(value, float):
+        raise TypeError(f"{where}: float is not allowed (encode decimals as str)")
+    raise TypeError(f"{where}: not an identity value: {type(value).__name__}")
+
+
+@dataclass(frozen=True)
+class Target:
+    """A declarative tag predicate, or an exact ``structure_hash`` pin.
+
+    ``all_of`` / ``any_of`` / ``none_of`` constrain the tags reachable in a
+    config; ``structure_hash`` pins one exact variant (and may **not** be
+    combined with tag predicates — that would be ambiguous). Fields are
+    normalized (deduped + sorted) at construction so semantically identical
+    targets hash identically.
+    """
+
+    all_of: tuple[str, ...] = ()
+    any_of: tuple[str, ...] = ()
+    none_of: tuple[str, ...] = ()
+    structure_hash: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("all_of", "any_of", "none_of"):
+            vals = tuple(getattr(self, name))
+            if not all(isinstance(v, str) for v in vals):
+                raise TypeError(f"Target.{name}: all entries must be str")
+            object.__setattr__(self, name, tuple(sorted(set(vals))))  # dedupe + sort
+        if set(self.all_of) & set(self.none_of):
+            raise ValueError("Target: all_of and none_of overlap (contradiction)")
+        if self.structure_hash is not None and (self.all_of or self.any_of or self.none_of):
+            raise ValueError(
+                "Target: a structure_hash pin cannot be combined with tag predicates"
+            )
+
+    def matches(self, tags: frozenset[str], structure_hash: str) -> bool:
+        """True if a config with these ``tags`` / ``structure_hash`` is targeted."""
+        if self.structure_hash is not None:
+            return structure_hash == self.structure_hash
+        live = set(tags)
+        if not set(self.all_of) <= live:
+            return False
+        if self.any_of and not (set(self.any_of) & live):
+            return False
+        return not (set(self.none_of) & live)
+
+
+@dataclass(frozen=True)
+class EvalSpec:
+    """One eval: a metric name, a target, a scorer identity, a dataset version.
+
+    ``scorer`` is the scorer's *identity* for hashing (a ``"name:version"`` str
+    for opaque code, or declarative-assertion data) — not the executable scorer,
+    which is bound in Tier 2. It must be a canonical :data:`IdentityValue`.
+    """
+
+    metric: str
+    target: Target
+    scorer: IdentityValue
+    dataset_version: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.metric:
+            raise ValueError("EvalSpec.metric must be non-empty")
+        _check_identity(self.scorer, where="EvalSpec.scorer")

@@ -34,8 +34,8 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["peisinoe_core"]
-artifacts = ["peisinoe_core/py.typed"]
+packages = ["peisinoe_core", "peisinoe_tools"]
+artifacts = ["peisinoe_core/py.typed", "peisinoe_tools/py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
