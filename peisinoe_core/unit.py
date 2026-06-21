@@ -8,7 +8,9 @@ construction and expose ``.sha`` / ``full_version()``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+import itertools
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
@@ -28,7 +30,7 @@ from .sections import (
     _default_canonical,
     validate_bind_coverage,
 )
-from .templating import extract_placeholders
+from .templating import extract_placeholders, whole_placeholder
 
 if TYPE_CHECKING:
     from .resolve import ResolvedPrompt
@@ -153,6 +155,32 @@ class Unit:
         """
         return iter(_enum_unit(self, self.name))
 
+    def enumerate_reachable(
+        self,
+        domains: Mapping[str, Sequence[Value]] | None = None,
+        *,
+        base: Mapping[str, Value] | None = None,
+        auto_selects: bool = True,
+    ) -> list[ReachableConfig]:
+        """Distinct *reachable* configurations, deduped by ``structure_hash``.
+
+        Enumerates over input **values** (not Selects), so correlated Selects
+        do not over-generate. Select param domains are auto-derived from their
+        case keys (``auto_selects``); supply ``domains`` for ``Arrange`` and
+        value-based params (an ``Arrange`` param without a domain raises). Each
+        result carries the inputs that produce it — resolve and run them.
+        """
+        selects, arranges = _selectable_params(self, {})
+        dom = _merge_domains(selects, domains, auto_selects)
+        base = dict(base or {})
+        _require_arrange_domains(arranges, dom, base)
+        filler = {
+            p.name: ""
+            for p in self.params
+            if p.default is None and p.name not in dom and p.name not in base
+        }
+        return _reachable(self.resolve, dom, base, filler)
+
     def to_dict(self) -> dict[str, object]:
         from .serialize import unit_to_dict
 
@@ -228,6 +256,32 @@ class Assembly:
         ]
         return iter(_product(groups))
 
+    def enumerate_reachable(
+        self,
+        domains: Mapping[str, Sequence[Value]] | None = None,
+        *,
+        base: Mapping[str, Value] | None = None,
+        auto_selects: bool = True,
+    ) -> list[ReachableConfig]:
+        """Distinct reachable configurations of the assembly (see ``Unit``)."""
+        selects: dict[str, set[str]] = {}
+        arranges: set[str] = set()
+        referenced: set[str] = set()
+        for m in self.messages:
+            remap = _bind_remap(m.unit, m.bind, {})
+            msel, marr = _selectable_params(m.unit, remap)
+            for name, keys in msel.items():
+                selects.setdefault(name, set()).update(keys)
+            arranges.update(marr)
+            for expr in m.bind.values():
+                if isinstance(expr, str):
+                    referenced.update(extract_placeholders(expr))
+        dom = _merge_domains(selects, domains, auto_selects)
+        base = dict(base or {})
+        _require_arrange_domains(arranges, dom, base)
+        filler = {n: "" for n in referenced if n not in dom and n not in base}
+        return _reachable(self.resolve, dom, base, filler)
+
     def to_dict(self) -> dict[str, object]:
         from .serialize import assembly_to_dict
 
@@ -274,3 +328,117 @@ def _product(groups: list[list[dict[str, str]]]) -> list[dict[str, str]]:
     for group in groups:
         result = [{**r, **g} for r in result for g in group]
     return result
+
+
+# --- enumerate_reachable ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReachableConfig:
+    """One distinct reachable configuration of a template.
+
+    ``structure_hash`` is the attribution key; ``inputs`` are values that
+    produce it (resolve and run them); ``selections`` is the human-readable
+    branch/order picture.
+    """
+
+    structure_hash: str
+    selections: dict[str, str | list[str]]
+    inputs: dict[str, Value]
+
+
+def _bind_remap(
+    unit: Unit, bind: Mapping[str, Value], remap: Mapping[str, str | None]
+) -> dict[str, str | None]:
+    """Map a child/message unit's params to the top-level input that drives them.
+
+    A whole-placeholder bind (``{{x}}``) forwards an input, so it traces up;
+    anything else (literal, embedded, default) is fixed → ``None``.
+    """
+    out: dict[str, str | None] = {}
+    for p in unit.params:
+        expr = bind.get(p.name)
+        if isinstance(expr, str):
+            whole = whole_placeholder(expr)
+            out[p.name] = remap.get(whole, whole) if whole is not None else None
+        else:
+            out[p.name] = None
+    return out
+
+
+def _selectable_params(
+    unit: Unit, remap: Mapping[str, str | None]
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Top-level params that drive Selects (→ case keys) and Arranges, traced
+    through child binds. ``remap`` maps this unit's params to top-level inputs
+    ({} = identity, for the top unit)."""
+    selects: dict[str, set[str]] = {}
+    arranges: set[str] = set()
+
+    def visit(section: Section) -> None:
+        if isinstance(section, Select):
+            top = remap.get(section.on, section.on)
+            if top is not None:
+                selects.setdefault(top, set()).update(section.cases)
+            for case in section.cases.values():
+                visit(case)
+        elif isinstance(section, Arrange):
+            top = remap.get(section.on, section.on)
+            if top is not None:
+                arranges.add(top)
+            for item in section.items.values():
+                visit(item)
+        elif isinstance(section, Child):
+            cremap = _bind_remap(section.unit, section.bind, remap)
+            csel, carr = _selectable_params(section.unit, cremap)
+            for name, keys in csel.items():
+                selects.setdefault(name, set()).update(keys)
+            arranges.update(carr)
+
+    for section in unit.sections:
+        visit(section)
+    return selects, arranges
+
+
+def _merge_domains(
+    selects: dict[str, set[str]],
+    domains: Mapping[str, Sequence[Value]] | None,
+    auto_selects: bool,
+) -> dict[str, list[Value]]:
+    dom: dict[str, list[Value]] = {}
+    if auto_selects:
+        for name, keys in selects.items():
+            dom[name] = sorted(keys)  # type: ignore[assignment]
+    if domains:
+        for name, values in domains.items():
+            dom[name] = list(values)
+    return dom
+
+
+def _require_arrange_domains(
+    arranges: set[str], dom: Mapping[str, object], base: Mapping[str, object]
+) -> None:
+    for ap in sorted(arranges):
+        if ap not in dom and ap not in base:
+            raise ValueError(
+                f"enumerate_reachable: Arrange param {ap!r} needs a domain (its space is "
+                f"factorial; pass domains={{{ap!r}: [...]}})"
+            )
+
+
+def _reachable(
+    resolve_fn: Callable[[Mapping[str, Value]], ResolvedPrompt],
+    dom: Mapping[str, Sequence[Value]],
+    base: Mapping[str, Value],
+    filler: Mapping[str, Value],
+) -> list[ReachableConfig]:
+    keys = list(dom)
+    combos = itertools.product(*(dom[k] for k in keys)) if keys else [()]
+    out: dict[str, ReachableConfig] = {}
+    for combo in combos:
+        inputs: dict[str, Value] = {**filler, **base, **dict(zip(keys, combo, strict=True))}
+        r = resolve_fn(inputs)
+        out.setdefault(
+            r.structure_hash, ReachableConfig(r.structure_hash, dict(r.selections), inputs)
+        )
+    return list(out.values())

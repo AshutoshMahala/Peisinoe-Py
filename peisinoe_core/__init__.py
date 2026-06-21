@@ -40,7 +40,7 @@ from .redaction import REDACT, RedactionContext, Redactor, Sensitive, opaque_id,
 from .resolve import ResolvedPrompt
 from .sections import Arrange, Child, Param, Section, Select, Static
 from .sources import ContentSource, FileSource
-from .unit import Assembly, MessageSpec, Role, Unit
+from .unit import Assembly, MessageSpec, ReachableConfig, Role, Unit
 from .wdp import NAMESPACE, Diagnostic, Sequence, Severity, WDPCode
 
 __version__ = "0.1.0"
@@ -69,6 +69,7 @@ __all__ = [
     "Observer",
     "Param",
     "Part",
+    "ReachableConfig",
     "RedactionContext",
     "Redactor",
     "Ref",
