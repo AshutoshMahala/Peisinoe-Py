@@ -16,7 +16,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from .content import Content, Scalar, Text, Value, value_canonical
-from .errors import UnboundChildParam, UnknownCaseDefault
+from .errors import UnboundChildParam, UnknownCaseDefault, name_hint
 from .hashing import hash_value
 
 if TYPE_CHECKING:
@@ -48,15 +48,22 @@ def validate_bind_coverage(unit: Unit, bind: dict[str, Value], who: str) -> None
     """
     param_names = {p.name for p in unit.params}
     required = {p.name for p in unit.params if p.default is None}
-    missing = required - set(bind)
+    bound = set(bind)
+    missing = required - bound
+    unknown = bound - param_names
     if missing:
+        # an unknown bind key that resembles a missing param is likely the typo
+        suffix, fields = name_hint(sorted(unknown)[0], missing) if unknown else ("", {})
         raise UnboundChildParam(
-            f"{who} does not bind required param(s) {sorted(missing)} of unit {unit.name!r}"
+            f"{who} does not bind required param(s) {sorted(missing)} of unit "
+            f"{unit.name!r}{suffix}",
+            fields=fields or None,
         )
-    unknown = set(bind) - param_names
     if unknown:
+        suffix, fields = name_hint(sorted(unknown)[0], param_names)
         raise UnboundChildParam(
-            f"{who} binds unknown param(s) {sorted(unknown)} of unit {unit.name!r}"
+            f"{who} binds unknown param(s) {sorted(unknown)} of unit {unit.name!r}{suffix}",
+            fields=fields,
         )
 
 

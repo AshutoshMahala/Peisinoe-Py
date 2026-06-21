@@ -15,7 +15,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
 from .content import Input, Text, Value
-from .errors import DuplicateSection, UndeclaredPlaceholder
+from .errors import DuplicateSection, UndeclaredPlaceholder, name_hint
 from .hashing import hash_value
 from .observe import Observer
 from .redaction import Sensitive
@@ -46,26 +46,36 @@ def _validate_scope(section: Section, params: frozenset[str], path: str) -> None
             if isinstance(part, Text) and not part.raw:
                 for name in extract_placeholders(part.text):
                     if name not in params:
+                        suffix, fields = name_hint(name, params)
                         raise UndeclaredPlaceholder(
-                            f"placeholder {{{{{name}}}}} is not a declared param",
+                            f"placeholder {{{{{name}}}}} is not a declared param{suffix}",
                             section_path=path,
+                            fields=fields,
                         )
             elif isinstance(part, Input) and part.param not in params:
+                suffix, fields = name_hint(part.param, params)
                 raise UndeclaredPlaceholder(
-                    f"Input references undeclared param {part.param!r}",
+                    f"Input references undeclared param {part.param!r}{suffix}",
                     section_path=path,
+                    fields=fields,
                 )
     elif isinstance(section, Select):
         if section.on not in params:
+            suffix, fields = name_hint(section.on, params)
             raise UndeclaredPlaceholder(
-                f"Select selects on undeclared param {section.on!r}", section_path=path
+                f"Select selects on undeclared param {section.on!r}{suffix}",
+                section_path=path,
+                fields=fields,
             )
         for key, case in section.cases.items():
             _validate_scope(case, params, f"{path} > {key}")
     elif isinstance(section, Arrange):
         if section.on not in params:
+            suffix, fields = name_hint(section.on, params)
             raise UndeclaredPlaceholder(
-                f"Arrange selects on undeclared param {section.on!r}", section_path=path
+                f"Arrange selects on undeclared param {section.on!r}{suffix}",
+                section_path=path,
+                fields=fields,
             )
         for key, item in section.items.items():
             _validate_scope(item, params, f"{path} > {key}")
@@ -74,9 +84,11 @@ def _validate_scope(section: Section, params: frozenset[str], path: str) -> None
             if isinstance(value, str):
                 for name in extract_placeholders(value):
                     if name not in params:
+                        suffix, fields = name_hint(name, params)
                         raise UndeclaredPlaceholder(
-                            f"bind value references undeclared param {name!r}",
+                            f"bind value references undeclared param {name!r}{suffix}",
                             section_path=path,
+                            fields=fields,
                         )
 
 
@@ -146,6 +158,10 @@ class Unit:
         from .resolve import resolve_unit
 
         return resolve_unit(self, dict(inputs or {}), observer=observer)
+
+    def required_inputs(self) -> list[str]:
+        """Param names that must be provided (no default) — what a caller must supply."""
+        return sorted(p.name for p in self.params if p.default is None)
 
     def enumerate_selections(self) -> Iterator[dict[str, str]]:
         """Every combination of Select case keys, as ``{path: case_key}``.
@@ -248,6 +264,15 @@ class Assembly:
         from .resolve import resolve_assembly
 
         return resolve_assembly(self, dict(inputs or {}), observer=observer)
+
+    def required_inputs(self) -> list[str]:
+        """Input names the message binds reference — all required to resolve."""
+        referenced: set[str] = set()
+        for m in self.messages:
+            for expr in m.bind.values():
+                if isinstance(expr, str):
+                    referenced.update(extract_placeholders(expr))
+        return sorted(referenced)
 
     def enumerate_selections(self) -> Iterator[dict[str, str]]:
         groups = [

@@ -16,11 +16,31 @@ Codes are assembled at *import time*: a malformed combination raises
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import difflib
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import ClassVar
 
 from .wdp import NAMESPACE, Diagnostic, Sequence, Severity, WDPCode
+
+
+def name_hint(name: str, candidates: Iterable[str]) -> tuple[str, dict[str, object]]:
+    """A ``"; did you mean …?"`` suffix + structured fields for a misspelled name.
+
+    Uses stdlib ``difflib`` (no dependency). The suffix is a human hint and is
+    **not** part of the conformance surface; the fields carry the candidate set
+    and suggestions for machine consumers / other-language ports (which may use
+    a different matcher).
+    """
+    cands = sorted(set(candidates))
+    matches = difflib.get_close_matches(name, cands, n=3, cutoff=0.6)
+    if not matches:
+        suffix = ""
+    elif len(matches) == 1:
+        suffix = f"; did you mean {matches[0]!r}?"
+    else:
+        suffix = "; did you mean one of " + ", ".join(repr(m) for m in matches) + "?"
+    return suffix, {"candidates": cands, "suggestions": matches}
 
 
 class Component(StrEnum):
@@ -53,6 +73,8 @@ class Primary(StrEnum):
 # 031 is the first project-specific number; we use it for cycle detection,
 # since the reserved 001-030 set has no CYCLE semantic.
 CYCLE = 31
+# 032 — an aggregate of several input problems found in one validation pass.
+MULTIPLE = 32
 
 
 class PeisinoeError(Exception):
@@ -201,6 +223,26 @@ class CircularBinding(ResolveError):
     primary = Primary.BIND
     sequence = CYCLE
     _summary = "bind resolution exceeded the depth cap (cycle)"
+
+
+class InputValidationError(ResolveError):
+    """Several input problems found in one pass (missing / unknown / wrong type).
+
+    Carries the individual errors in :attr:`problems` so a consumer can render
+    or branch on each; a *single* problem is raised as its specific type, so
+    this fires only when there is genuinely more than one.
+    """
+
+    primary = Primary.INPUT
+    sequence = MULTIPLE
+    _summary = "one or more inputs are missing, unknown, or the wrong type"
+
+    def __init__(self, problems: list[PeisinoeError], *, section_path: str | None = None) -> None:
+        self.problems: tuple[PeisinoeError, ...] = tuple(problems)
+        listed = "\n".join(f"  - {pr}" for pr in self.problems)
+        super().__init__(
+            f"{len(self.problems)} input problem(s):\n{listed}", section_path=section_path
+        )
 
 
 # --- Hash ------------------------------------------------------------------

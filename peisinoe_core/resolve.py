@@ -25,15 +25,18 @@ from typing import TYPE_CHECKING
 from .canonical import canonical_encode
 from .content import Blob, Input, Ref, Segment, Text, Value
 from .errors import (
+    InputValidationError,
     InvalidInputType,
     MissingInput,
     NoCaseMatched,
+    PeisinoeError,
     PlaceholderTypeError,
     PlaceholderUnbound,
     UnhashableContent,
     UnknownArrangeKey,
     UnknownInput,
     UnselectableInput,
+    name_hint,
 )
 from .hashing import node_hash
 from .observe import BranchSelected, Observer, ResolveBegan, Resolved
@@ -356,9 +359,12 @@ class _Resolver:
         nodes: list[RNode] = []
         for key in arr.keys:
             if key not in section.items:
+                suffix, fields = name_hint(key, section.items)
                 raise UnknownArrangeKey(
-                    f"Arrange {section.name!r}: {key!r} is not an item {sorted(section.items)}",
+                    f"Arrange {section.name!r}: {key!r} is not an item "
+                    f"{sorted(section.items)}{suffix}",
                     section_path=path,
+                    fields=fields,
                 )
             nodes.extend(self.resolve_section(section.items[key], scope, f"{path} > {key}"))
             if self.observer is not None:
@@ -374,15 +380,39 @@ class _Resolver:
 
 
 def _validate_inputs(
-    param_names: set[str], inputs: Mapping[str, Value], where: str
+    param_names: set[str], required: set[str], inputs: Mapping[str, Value], where: str
 ) -> dict[str, Value]:
+    """Validate inputs, collecting *all* problems (unknown / wrong-type / missing).
+
+    A single problem is raised as its specific error; several are aggregated
+    into one :class:`InputValidationError`, so a caller never has to re-run to
+    discover the next mistake.
+    """
     checked: dict[str, Value] = {}
+    problems: list[PeisinoeError] = []
     for name, v in inputs.items():
         if name not in param_names:
-            raise UnknownInput(
-                f"input {name!r} is not a declared param of this template", section_path=where
+            suffix, fields = name_hint(name, param_names)
+            problems.append(
+                UnknownInput(
+                    f"input {name!r} is not a declared param of this template{suffix}",
+                    section_path=where,
+                    fields=fields,
+                )
             )
-        checked[name] = _check_value(name, v, where)
+            continue
+        try:
+            checked[name] = _check_value(name, v, where)
+        except InvalidInputType as exc:
+            problems.append(exc)
+    for name in sorted(required - (set(inputs) & param_names)):
+        problems.append(
+            MissingInput(f"required param {name!r} was not provided", section_path=where)
+        )
+    if len(problems) == 1:
+        raise problems[0]
+    if problems:
+        raise InputValidationError(problems, section_path=where)
     return checked
 
 
@@ -390,14 +420,9 @@ def resolve_unit(
     unit: Unit, inputs: Mapping[str, object], *, observer: Observer | None = None
 ) -> ResolvedPrompt:
     param_names = {p.name for p in unit.params}
+    required = {p.name for p in unit.params if p.default is None}
     unwrapped, wrapped = _unwrap_sensitive(inputs)
-    checked = _validate_inputs(param_names, unwrapped, unit.name)
-    for p in unit.params:
-        if p.default is None and p.name not in checked:
-            raise MissingInput(
-                f"required param {p.name!r} of unit {unit.name!r} was not provided",
-                section_path=unit.name,
-            )
+    checked = _validate_inputs(param_names, required, unwrapped, unit.name)
     scope: dict[str, ScopeValue] = {}
     for p in unit.params:
         raw = checked.get(p.name, p.default)
@@ -423,7 +448,8 @@ def resolve_assembly(
             if isinstance(expr, str):
                 referenced.update(extract_placeholders(expr))
     unwrapped, wrapped = _unwrap_sensitive(inputs)
-    checked = _validate_inputs(referenced, unwrapped, assembly.name)
+    # every referenced input is required (a bind placeholder with no value is unbound)
+    checked = _validate_inputs(referenced, referenced, unwrapped, assembly.name)
 
     if observer is not None:
         observer.on_event(ResolveBegan(name=assembly.name, input_names=tuple(sorted(checked))))
