@@ -22,7 +22,7 @@ from peisinoe_core import Value
 from peisinoe_core.canonical import canonical_encode
 from peisinoe_core.content import value_canonical
 
-from .spec import EvalSpec, Target, _check_identity
+from .spec import EvalSpec, Target, _check_identity, _scorer_identity
 
 # Versioned, domain-separated from the core's hashes (and from each tag).
 _EVAL_HASHSPEC = 1
@@ -55,7 +55,7 @@ def eval_spec_hash(spec: EvalSpec) -> str:
         {
             "metric": spec.metric,
             "target": _target_canonical(spec.target),
-            "scorer": spec.scorer,
+            "scorer": _scorer_identity(spec.scorer),
             "dataset_version": spec.dataset_version,
         },
     )

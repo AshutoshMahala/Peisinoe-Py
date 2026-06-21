@@ -19,23 +19,53 @@ from .identity import (
     run_fingerprint,
 )
 from .plan import EvalPlan, EvalTask, plan
+from .run import RunResult, run
+from .runtime import Model, ModelOutput, SimulatedModel, Step, ToolCall, Usage
+from .scoring import (
+    Contains,
+    Regex,
+    Score,
+    ScoreContext,
+    Scorer,
+    ToolCalled,
+    Validate,
+    Validator,
+    Verdict,
+)
 from .spec import EvalSpec, Exclude, Target
 from .stale import StaleReport, stale
 
 __all__ = [
+    "Contains",
     "CoverageReport",
     "EvalPlan",
     "EvalRunMeta",
     "EvalSpec",
     "EvalTask",
     "Exclude",
+    "Model",
+    "ModelOutput",
+    "Regex",
+    "RunResult",
+    "Score",
+    "ScoreContext",
+    "Scorer",
+    "SimulatedModel",
     "StaleReport",
+    "Step",
     "Target",
+    "ToolCall",
+    "ToolCalled",
+    "Usage",
+    "Validate",
+    "Validator",
+    "Verdict",
     "coverage",
     "eval_hash",
     "eval_spec_hash",
     "plan",
     "plan_fingerprint",
+    "run",
     "run_fingerprint",
     "stale",
 ]

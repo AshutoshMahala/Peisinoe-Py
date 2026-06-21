@@ -1,10 +1,14 @@
 """Eval specs — *what* is tested and *which* variants it targets.
 
 A :class:`Target` is a declarative tag predicate over the opaque labels the core
-collects per reachable config; an :class:`EvalSpec` pairs a target with a stable
-metric name, a hashable scorer identity, and a dataset version. Neither runs a
-model — these are pure, content-addressable descriptions (Tier 1, see
-``architecture/EvalsTier1Plan.md``).
+collects per reachable config. An :class:`EvalSpec` pairs a target with a stable
+metric name, a **scorer**, and a dataset version; :class:`Exclude` declares
+invalid combinations. The scorer may be an *executable*
+:class:`~peisinoe_tools.evals.scoring.Scorer` (whose ``.identity`` is hashed and
+whose ``.score()`` runs in the runner) or a bare identity value
+(``"name:version"`` / declarative data). Either way the spec itself runs no
+model — identity hashing happens here, execution in the runner. All
+content-addressable (see ``architecture/EvalsTier1Plan.md``).
 """
 
 from __future__ import annotations
@@ -21,6 +25,20 @@ from peisinoe_core.canonical import canonical_encode
 # 1/0) and NOT an arbitrary object (e.g. an accidental callable). Documentation
 # alias; ``_check_identity`` enforces it at runtime.
 IdentityValue = object
+
+
+def _scorer_identity(scorer: object) -> object:
+    """A `Scorer`'s hashable ``identity``, or the value itself if it is a bare identity.
+
+    Lets `EvalSpec.scorer` accept either an executable `Scorer` (whose ``.identity``
+    is hashed — so what runs and what was hashed never drift) or a plain
+    ``"name:version"`` / declarative-data identity (1a back-compat). Duck-typed to
+    avoid importing the scoring layer here.
+    """
+    identity = getattr(scorer, "identity", None)
+    if identity is not None and callable(getattr(scorer, "score", None)):
+        return identity
+    return scorer
 
 
 def _check_identity(value: object, *, where: str) -> None:
@@ -87,11 +105,14 @@ class Target:
 
 @dataclass(frozen=True)
 class EvalSpec:
-    """One eval: a metric name, a target, a scorer identity, a dataset version.
+    """One eval: a metric name, a target, a scorer, a dataset version.
 
-    ``scorer`` is the scorer's *identity* for hashing (a ``"name:version"`` str
-    for opaque code, or declarative-assertion data) — not the executable scorer,
-    which is bound in Tier 2. It must be a canonical :data:`IdentityValue`.
+    ``scorer`` is either an executable
+    :class:`~peisinoe_tools.evals.scoring.Scorer` (its ``.identity`` is hashed and
+    its ``.score()`` runs in the runner) or a bare identity value — a
+    ``"name:version"`` str for opaque code, or declarative-assertion data. The
+    hashed identity (``.identity`` if executable, else the value) must be a
+    canonical :data:`IdentityValue`.
     """
 
     metric: str
@@ -102,7 +123,7 @@ class EvalSpec:
     def __post_init__(self) -> None:
         if not self.metric:
             raise ValueError("EvalSpec.metric must be non-empty")
-        _check_identity(self.scorer, where="EvalSpec.scorer")
+        _check_identity(_scorer_identity(self.scorer), where="EvalSpec.scorer")
 
 
 @dataclass(frozen=True)
