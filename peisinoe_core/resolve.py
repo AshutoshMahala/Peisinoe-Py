@@ -31,13 +31,14 @@ from .errors import (
     PlaceholderTypeError,
     PlaceholderUnbound,
     UnhashableContent,
+    UnknownArrangeKey,
     UnknownInput,
     UnselectableInput,
 )
 from .hashing import node_hash
 from .observe import BranchSelected, Observer, ResolveBegan, Resolved
 from .redaction import Sensitive
-from .sections import Child, Section, Static
+from .sections import Arrange, Child, Section, Static
 from .templating import PLACEHOLDER_RE, extract_placeholders, whole_placeholder
 
 if TYPE_CHECKING:
@@ -145,10 +146,18 @@ class _Binary:
     sensitive: bool = False
 
 
+@dataclass(frozen=True)
+class _Seq:
+    """An ordered list of Arrange item keys — internal to resolution."""
+
+    keys: tuple[str, ...]
+
+
 # A resolution frame maps each param to its resolved value: text is a tuple of
 # Segments (taint per span, survives binds); binary is a _Binary (Blob/Ref +
-# taint). Taint lives in the value — there is no separate taint set.
-ScopeValue = tuple[Segment, ...] | _Binary
+# taint); a key list is a _Seq (for Arrange). Taint lives in the value — there
+# is no separate taint set.
+ScopeValue = tuple[Segment, ...] | _Binary | _Seq
 Scope = Mapping[str, ScopeValue]
 
 
@@ -156,6 +165,8 @@ def _to_scope_value(value: Value, param: str | None, tainted: bool) -> ScopeValu
     """Wrap a raw input/default value as a scope value."""
     if isinstance(value, (Blob, Ref)):
         return _Binary(value, tainted)
+    if isinstance(value, tuple):  # an Arrange key list
+        return _Seq(value)
     return (Segment(str(value), tainted, param),)
 
 
@@ -163,6 +174,8 @@ def _mark_sensitive(val: ScopeValue) -> ScopeValue:
     """Taint a scope value, preserving structure (source param / binary value)."""
     if isinstance(val, _Binary):
         return _Binary(val.value, True)
+    if isinstance(val, _Seq):
+        return val  # a key list is structural, not redactable content
     return tuple(Segment(s.text, True, s.param) for s in val)
 
 
@@ -175,6 +188,12 @@ def _check_value(name: str, v: object, where: str) -> Value:
         raise InvalidInputType(
             f"input {name!r} is a float; pass decimals as strings", section_path=where
         )
+    if isinstance(v, (list, tuple)):  # an ordered list of Arrange item keys
+        if not all(isinstance(x, str) for x in v):
+            raise InvalidInputType(
+                f"input {name!r} is a list; Arrange keys must all be strings", section_path=where
+            )
+        return tuple(v)
     if not isinstance(v, (str, int, Blob, Ref)):
         raise InvalidInputType(
             f"input {name!r} has unsupported type {type(v).__name__}", section_path=where
@@ -197,10 +216,11 @@ def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
         if name not in scope:
             raise PlaceholderUnbound(f"placeholder {{{{{name}}}}} is unbound", section_path=path)
         v = scope[name]
-        if isinstance(v, _Binary):
+        if not isinstance(v, tuple):  # _Binary or _Seq — neither is substitutable text
+            kind = type(v.value).__name__ if isinstance(v, _Binary) else "list"
             raise PlaceholderTypeError(
                 f"placeholder {{{{{name}}}}} is embedded in text but bound to "
-                f"{type(v.value).__name__}; only scalars can be substituted into text",
+                f"{kind}; only scalars can be substituted into text",
                 section_path=path,
             )
         segs.extend(v)  # splice the value's segments — per-span taint + source param survive
@@ -245,7 +265,7 @@ def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, Value], s
 
 class _Resolver:
     def __init__(self, observer: Observer | None) -> None:
-        self.selections: dict[str, str] = {}
+        self.selections: dict[str, str | list[str]] = {}
         self.observer = observer
 
     def child_scope(
@@ -282,6 +302,11 @@ class _Resolver:
                 if isinstance(v.value, Blob):
                     return RInput(part.param, RBlob(v.value, sensitive=v.sensitive))
                 return RInput(part.param, RRef(v.value, sensitive=v.sensitive))
+            if isinstance(v, _Seq):
+                raise InvalidInputType(
+                    f"Input {part.param!r} is a list; only scalar or binary values fill an Input",
+                    section_path=path,
+                )
             return RInput(part.param, RText("", True, v))  # text value: splice its segments
         raise TypeError(f"unknown content part: {type(part).__name__}")  # pragma: no cover
 
@@ -291,15 +316,17 @@ class _Resolver:
         if isinstance(section, Child):
             cscope = self.child_scope(section.unit, section.bind, scope, path)
             return [self.resolve_unit(section.unit, cscope, path)]
+        if isinstance(section, Arrange):
+            return self._resolve_arrange(section, scope, path)
         # Select
         on = section.on
         if on not in scope:
             raise PlaceholderUnbound(f"Select selects on unbound param {on!r}", section_path=path)
         value = scope[on]
-        if isinstance(value, _Binary):
+        if not isinstance(value, tuple):  # _Binary or _Seq — not a scalar branch key
+            kind = type(value.value).__name__ if isinstance(value, _Binary) else "list"
             raise UnselectableInput(
-                f"Select {section.name!r} selects on {type(value.value).__name__}; "
-                f"only scalars can be branch keys",
+                f"Select {section.name!r} selects on {kind}; only scalars can be branch keys",
                 section_path=path,
             )
         key = "".join(s.text for s in value)  # join segments → branch key (taint irrelevant)
@@ -316,6 +343,28 @@ class _Resolver:
         if self.observer is not None:
             self.observer.on_event(BranchSelected(section_path=path, on=on, case_key=chosen))
         return self.resolve_section(section.cases[chosen], scope, f"{path} > {chosen}")
+
+    def _resolve_arrange(self, section: Arrange, scope: Scope, path: str) -> list[RNode]:
+        on = section.on
+        if on not in scope:
+            raise PlaceholderUnbound(f"Arrange selects on unbound param {on!r}", section_path=path)
+        arr = scope[on]
+        if not isinstance(arr, _Seq):
+            raise InvalidInputType(
+                f"Arrange {section.name!r} needs a list for {on!r}", section_path=path
+            )
+        nodes: list[RNode] = []
+        for key in arr.keys:
+            if key not in section.items:
+                raise UnknownArrangeKey(
+                    f"Arrange {section.name!r}: {key!r} is not an item {sorted(section.items)}",
+                    section_path=path,
+                )
+            nodes.extend(self.resolve_section(section.items[key], scope, f"{path} > {key}"))
+            if self.observer is not None:
+                self.observer.on_event(BranchSelected(section_path=path, on=on, case_key=key))
+        self.selections[path] = list(arr.keys)  # path → ordered keys (subset + order)
+        return nodes
 
     def resolve_unit(self, unit: Unit, scope: Scope, path: str) -> RUnit:
         children: list[RNode] = []
@@ -417,7 +466,7 @@ class ResolvedPrompt:
         self,
         name: str,
         messages: tuple[tuple[str | None, RUnit], ...],
-        selections: dict[str, str],
+        selections: dict[str, str | list[str]],
         inputs: dict[str, Value],
     ) -> None:
         self.name = name

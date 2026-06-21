@@ -18,6 +18,7 @@ from .hashing import hash_value
 from .observe import Observer
 from .redaction import Sensitive
 from .sections import (
+    Arrange,
     Child,
     Param,
     Section,
@@ -59,6 +60,13 @@ def _validate_scope(section: Section, params: frozenset[str], path: str) -> None
             )
         for key, case in section.cases.items():
             _validate_scope(case, params, f"{path} > {key}")
+    elif isinstance(section, Arrange):
+        if section.on not in params:
+            raise UndeclaredPlaceholder(
+                f"Arrange selects on undeclared param {section.on!r}", section_path=path
+            )
+        for key, item in section.items.items():
+            _validate_scope(item, params, f"{path} > {key}")
     elif isinstance(section, Child):
         for value in section.bind.values():
             if isinstance(value, str):
@@ -240,6 +248,11 @@ class Assembly:
 
 def _enum_section(section: Section, spath: str) -> list[dict[str, str]]:
     if isinstance(section, Static):
+        return [{}]
+    if isinstance(section, Arrange):
+        # The reachable space of an Arrange is ordered subsets (factorial), so
+        # structural enumeration does not expand it — use input-driven (reachable)
+        # enumeration for Arrange instead.
         return [{}]
     if isinstance(section, Child):
         return _enum_unit(section.unit, spath)

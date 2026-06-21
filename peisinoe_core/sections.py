@@ -150,4 +150,31 @@ class Child:
         return f"Child(name={self.name!r}, unit={self.unit.name!r})"
 
 
-Section = Static | Select | Child
+class Arrange:
+    """Ordered multi-select: an input list of keys picks items, in that order.
+
+    Unifies "select multiple of N" (which keys appear) and "select in an order"
+    (their order) — two different orders of the same keys resolve to different
+    node sequences, hence different hashes. ``items`` are named like Select
+    cases; the ``on`` param must resolve to a list of those keys.
+    """
+
+    def __init__(self, name: str, *, on: str, items: dict[str, Section]) -> None:
+        if not name:
+            raise ValueError("Arrange section name must be non-empty")
+        if not items:
+            raise ValueError(f"Arrange section {name!r} must have at least one item")
+        self.name = name
+        self.on = on
+        self.items: dict[str, Section] = dict(items)
+
+    @cached_property
+    def sha(self) -> str:
+        items = sorted([[k, s.sha] for k, s in self.items.items()], key=lambda kv: kv[0])
+        return hash_value("arrange", {"name": self.name, "on": self.on, "items": items})
+
+    def __repr__(self) -> str:
+        return f"Arrange(name={self.name!r}, on={self.on!r}, items={sorted(self.items)})"
+
+
+Section = Static | Select | Child | Arrange

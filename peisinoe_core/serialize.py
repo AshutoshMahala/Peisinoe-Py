@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from .content import Blob, Content, Input, Ref, Segment, Text, Value
 from .errors import SerializationError, UnknownKind
 from .resolve import RBlob, ResolvedPrompt, RInput, RLeaf, RNode, RRef, RText, RUnit
-from .sections import Child, Param, Section, Select, Static
+from .sections import Arrange, Child, Param, Section, Select, Static
 from .unit import Assembly, MessageSpec, Unit
 
 SCHEMA = 1
@@ -61,6 +61,8 @@ def _value_to_dict(v: Value) -> dict[str, object]:
         return {"t": "blob", "media_type": v.media_type, "data": _b64(v.data)}
     if isinstance(v, Ref):
         return {"t": "ref", "media_type": v.media_type, "uri": v.uri, "fingerprint": v.fingerprint}
+    if isinstance(v, tuple):
+        return {"t": "list", "v": list(v)}
     raise SerializationError(f"not a serializable value: {type(v).__name__}")  # pragma: no cover
 
 
@@ -82,6 +84,11 @@ def _value_from_dict(d: object) -> Value:
         if fp is not None and not isinstance(fp, str):
             raise SerializationError("ref fingerprint must be a string or null")
         return Ref(_str(d, "media_type"), _str(d, "uri"), fingerprint=fp)
+    if t == "list":
+        items = _get(d, "v")
+        if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
+            raise SerializationError("list value items must be strings")
+        return tuple(items)
     raise UnknownKind(f"unknown value tag {t!r}")
 
 
@@ -138,6 +145,13 @@ def _section_to_dict(s: Section) -> dict[str, object]:
             "default": s.default,
             "cases": {k: _section_to_dict(v) for k, v in s.cases.items()},
         }
+    if isinstance(s, Arrange):
+        return {
+            "kind": "arrange",
+            "name": s.name,
+            "on": s.on,
+            "items": {k: _section_to_dict(v) for k, v in s.items.items()},
+        }
     if isinstance(s, Child):
         return {
             "kind": "child",
@@ -169,6 +183,15 @@ def _section_from_dict(d: object) -> Section:
             on=_str(d, "on"),
             cases={k: _section_from_dict(v) for k, v in cases.items()},
             default=default,
+        )
+    if kind == "arrange":
+        items = _get(d, "items")
+        if not isinstance(items, Mapping):
+            raise SerializationError("arrange items must be an object")
+        return Arrange(
+            _str(d, "name"),
+            on=_str(d, "on"),
+            items={k: _section_from_dict(v) for k, v in items.items()},
         )
     if kind == "child":
         bind = _get(d, "bind")
@@ -423,9 +446,12 @@ def resolved_from_dict(d: Mapping[str, object]) -> ResolvedPrompt:
     inputs = _get(d, "inputs")
     if not isinstance(selections, Mapping) or not isinstance(inputs, Mapping):
         raise SerializationError("selections/inputs must be objects")
+    sel: dict[str, str | list[str]] = {}
+    for k, v in selections.items():
+        sel[str(k)] = [str(x) for x in v] if isinstance(v, list) else str(v)  # list = Arrange keys
     return ResolvedPrompt(
         _str(d, "name"),
         tuple(messages),
-        {str(k): str(v) for k, v in selections.items()},
+        sel,
         {str(k): _value_from_dict(v) for k, v in inputs.items()},
     )

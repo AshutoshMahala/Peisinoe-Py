@@ -36,6 +36,7 @@ _TAGS = frozenset(
         "input",
         "static",
         "select",
+        "arrange",
         "child",
         "unit",
         "assembly",

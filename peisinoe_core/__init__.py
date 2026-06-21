@@ -38,7 +38,7 @@ from .observe import (
 )
 from .redaction import REDACT, RedactionContext, Redactor, Sensitive, opaque_id, sensitive
 from .resolve import ResolvedPrompt
-from .sections import Child, Param, Section, Select, Static
+from .sections import Arrange, Child, Param, Section, Select, Static
 from .sources import ContentSource, FileSource
 from .unit import Assembly, MessageSpec, Role, Unit
 from .wdp import NAMESPACE, Diagnostic, Sequence, Severity, WDPCode
@@ -49,6 +49,7 @@ __all__ = [
     "HASHSPEC",
     "NAMESPACE",
     "REDACT",
+    "Arrange",
     "Assembly",
     "Blob",
     "BranchSelected",

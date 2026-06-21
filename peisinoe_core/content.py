@@ -170,7 +170,8 @@ class Input:
 
 
 Content = Text | Blob | Ref | Input
-Value = Scalar | Blob | Ref
+# A list of str is an ordered list of Arrange item keys (multi-select + order).
+Value = Scalar | Blob | Ref | tuple[str, ...]
 
 
 def value_canonical(v: object) -> dict[str, object]:
@@ -190,4 +191,6 @@ def value_canonical(v: object) -> dict[str, object]:
         return {"blob": v.sha}
     if isinstance(v, Ref):
         return {"ref": v.sha}
+    if isinstance(v, tuple):  # an Arrange key list
+        return {"list": [value_canonical(x) for x in v]}
     raise InvalidInputType(f"not a valid value type: {type(v).__name__}")

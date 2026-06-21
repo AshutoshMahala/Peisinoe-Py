@@ -185,6 +185,12 @@ class NoCaseMatched(ResolveError):
     _summary = "no Select case matched and no default was set"
 
 
+class UnknownArrangeKey(ResolveError):
+    primary = Primary.SELECT
+    sequence = Sequence.INVALID
+    _summary = "an Arrange received a key that is not one of its items"
+
+
 class PlaceholderUnbound(ResolveError):
     primary = Primary.PLACEHOLDER
     sequence = Sequence.MISSING
