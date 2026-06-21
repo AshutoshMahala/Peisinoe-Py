@@ -19,7 +19,7 @@ from .identity import (
     run_fingerprint,
 )
 from .plan import EvalPlan, EvalTask, plan
-from .spec import EvalSpec, Target
+from .spec import EvalSpec, Exclude, Target
 from .stale import StaleReport, stale
 
 __all__ = [
@@ -28,6 +28,7 @@ __all__ = [
     "EvalRunMeta",
     "EvalSpec",
     "EvalTask",
+    "Exclude",
     "StaleReport",
     "Target",
     "coverage",

@@ -9,7 +9,10 @@ model — these are pure, content-addressable descriptions (Tier 1, see
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from peisinoe_core import ReachableConfig
 
 # A value canonical_encode accepts: None | int | str | list | dict[str, ...].
 # NOT float or bool (canonical rejects them — encode decimals as str, bools as
@@ -98,3 +101,24 @@ class EvalSpec:
         if not self.metric:
             raise ValueError("EvalSpec.metric must be non-empty")
         _check_identity(self.scorer, where="EvalSpec.scorer")
+
+
+@dataclass(frozen=True)
+class Exclude:
+    """A declared-invalid-combination filter — bring-your-own validity.
+
+    The system knows what is *reachable*, not what is *valid*: ``predicate``
+    returns ``True`` for a config to drop as invalid (e.g. a free tier in the EU
+    region — reachable, but business-impossible, and unexpressible via per-param
+    domains). ``key`` is the rule's *identity* (e.g. ``"valid-combos:v1"``),
+    hashed into the plan fingerprint so changing the rule re-plans; the predicate
+    itself is not hashable, so **bump ``key`` when the rule's behavior changes**
+    (the same discipline as an opaque scorer).
+    """
+
+    key: str
+    predicate: Callable[[ReachableConfig], bool] = field(compare=False)
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            raise ValueError("Exclude.key must be non-empty")

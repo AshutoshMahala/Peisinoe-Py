@@ -13,6 +13,7 @@ import peisinoe_core as p
 from peisinoe_tools.evals import (
     EvalRunMeta,
     EvalSpec,
+    Exclude,
     Target,
     eval_spec_hash,
     plan,
@@ -192,6 +193,45 @@ def test_plan_fingerprint_reflects_env() -> None:
     fp_domains = plan(u, [SPEC], domains={"tier": ["free", "pro"]}).plan_fingerprint
     assert fp_auto != fp_no_auto
     assert fp_auto != fp_domains
+
+
+# --- 7b. exclude shapes the whole usable space ------------------------------
+
+
+def _is_free(c: p.ReachableConfig) -> bool:
+    return c.selections.get("U > rules") == "free"
+
+
+def test_exclude_drops_invalid_configs_everywhere() -> None:
+    full = plan(tiered_unit(), [SPEC])
+    pruned = plan(tiered_unit(), [SPEC], exclude=Exclude("no-free:v1", _is_free))
+    # the free variant is gone from the planned space
+    assert len(pruned.reachable) == len(full.reachable) - 1
+    assert all(c.selections.get("U > rules") != "free" for c in pruned.reachable)
+
+
+def test_exclude_can_make_a_target_unreachable() -> None:
+    # SPEC targets safety (pro only); exclude pro → 0 matches → warning, no tasks.
+    pruned = plan(tiered_unit(), [SPEC], exclude=Exclude("no-pro:v1", lambda c: not _is_free(c)))
+    assert not pruned.tasks
+    assert any(w.fields.get("metric") == SPEC.metric for w in pruned.warnings)
+
+
+def test_exclude_affects_fingerprint_by_rule_identity() -> None:
+    base = plan(tiered_unit(), [SPEC]).plan_fingerprint
+    e1 = plan(tiered_unit(), [SPEC], exclude=Exclude("rule:v1", _is_free)).plan_fingerprint
+    # same predicate, same key → deterministic
+    e1_again = plan(tiered_unit(), [SPEC], exclude=Exclude("rule:v1", _is_free)).plan_fingerprint
+    # same predicate, different key → different fingerprint (the rule's identity)
+    e2 = plan(tiered_unit(), [SPEC], exclude=Exclude("rule:v2", _is_free)).plan_fingerprint
+    assert base != e1
+    assert e1 == e1_again
+    assert e1 != e2
+
+
+def test_exclude_requires_key() -> None:
+    with pytest.raises(ValueError, match="key must be non-empty"):
+        Exclude("", _is_free)
 
 
 # --- 8. deterministic task ordering -----------------------------------------

@@ -16,7 +16,7 @@ from peisinoe_core import Assembly, Diagnostic, ReachableConfig, Unit, Value
 from ._walk import collect_all_tags
 from .diagnostics import unknown_tag_warning, unreachable_target_warning
 from .identity import canon_base, canon_domains, eval_spec_hash, plan_fingerprint
-from .spec import EvalSpec
+from .spec import EvalSpec, Exclude
 
 Template = Unit | Assembly
 
@@ -47,15 +47,20 @@ def plan(
     domains: Mapping[str, Sequence[Value]] | None = None,
     base: Mapping[str, Value] | None = None,
     auto_selects: bool = True,
+    exclude: Exclude | None = None,
 ) -> EvalPlan:
     """Plan the evals over a template's reachable configs.
 
     ``domains`` / ``base`` / ``auto_selects`` are forwarded to the core's
-    ``enumerate_reachable`` (and folded into the fingerprint). ``plan`` may raise
-    via ``full_version()`` if any ``Ref`` lacks a fingerprint, even when the
-    domains avoid that branch (it hashes the whole template).
+    ``enumerate_reachable`` (and folded into the fingerprint). ``exclude`` drops
+    declared-invalid configs from the *whole* usable space (tasks, ``reachable``,
+    and the fingerprint, via its ``key``). ``plan`` may raise via
+    ``full_version()`` if any ``Ref`` lacks a fingerprint, even when the domains
+    avoid that branch (it hashes the whole template).
     """
     configs = template.enumerate_reachable(domains, base=base, auto_selects=auto_selects)
+    if exclude is not None:
+        configs = [c for c in configs if not exclude.predicate(c)]
     all_tags = collect_all_tags(template)
     warnings: list[Diagnostic] = []
     tasks: list[EvalTask] = []
@@ -77,6 +82,7 @@ def plan(
         "domains": canon_domains(domains),
         "base": canon_base(base),
         "auto_selects": 1 if auto_selects else 0,  # bool → int (canonical rejects bool)
+        "exclude": exclude.key if exclude is not None else None,  # rule identity, not result
     }
     fingerprint = plan_fingerprint(template.full_version(), reachable, specs, env)
     return EvalPlan(tuple(tasks), tuple(configs), fingerprint, tuple(warnings))
