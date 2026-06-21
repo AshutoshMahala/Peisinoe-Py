@@ -10,6 +10,7 @@ identities (:func:`eval_spec_hash` / :func:`plan_fingerprint` /
 
 from __future__ import annotations
 
+from .coverage import CoverageReport, coverage
 from .identity import (
     EvalRunMeta,
     eval_hash,
@@ -19,16 +20,21 @@ from .identity import (
 )
 from .plan import EvalPlan, EvalTask, plan
 from .spec import EvalSpec, Target
+from .stale import StaleReport, stale
 
 __all__ = [
+    "CoverageReport",
     "EvalPlan",
     "EvalRunMeta",
     "EvalSpec",
     "EvalTask",
+    "StaleReport",
     "Target",
+    "coverage",
     "eval_hash",
     "eval_spec_hash",
     "plan",
     "plan_fingerprint",
     "run_fingerprint",
+    "stale",
 ]

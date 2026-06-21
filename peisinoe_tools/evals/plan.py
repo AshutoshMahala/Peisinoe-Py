@@ -35,6 +35,7 @@ class EvalPlan:
     """The result of planning — targeted tasks, a plan fingerprint, and warnings."""
 
     tasks: tuple[EvalTask, ...]
+    reachable: tuple[ReachableConfig, ...]  # the full space (denominator for coverage/stale)
     plan_fingerprint: str
     warnings: tuple[Diagnostic, ...]
 
@@ -78,4 +79,4 @@ def plan(
         "auto_selects": 1 if auto_selects else 0,  # bool → int (canonical rejects bool)
     }
     fingerprint = plan_fingerprint(template.full_version(), reachable, specs, env)
-    return EvalPlan(tuple(tasks), fingerprint, tuple(warnings))
+    return EvalPlan(tuple(tasks), tuple(configs), fingerprint, tuple(warnings))
