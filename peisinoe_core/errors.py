@@ -162,6 +162,25 @@ class CircularUnit(BuildError):
     _summary = "a unit transitively contains itself"
 
 
+class BuildValidationError(BuildError):
+    """Several construction problems found in one pass (undeclared names, dup sections).
+
+    The build-time twin of :class:`InputValidationError`: a single problem is
+    raised as its specific type; sub-errors are in :attr:`problems`.
+    """
+
+    primary = Primary.SECTION
+    sequence = MULTIPLE
+    _summary = "several build-time problems were found in one pass"
+
+    def __init__(self, problems: list[PeisinoeError], *, section_path: str | None = None) -> None:
+        self.problems: tuple[PeisinoeError, ...] = tuple(problems)
+        listed = "\n".join(f"  - {pr}" for pr in self.problems)
+        super().__init__(
+            f"{len(self.problems)} build problem(s):\n{listed}", section_path=section_path
+        )
+
+
 # --- Resolve: applying inputs ----------------------------------------------
 
 

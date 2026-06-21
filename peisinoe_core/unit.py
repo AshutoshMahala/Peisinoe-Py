@@ -15,7 +15,13 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
 from .content import Input, Text, Value
-from .errors import DuplicateSection, UndeclaredPlaceholder, name_hint
+from .errors import (
+    BuildValidationError,
+    DuplicateSection,
+    PeisinoeError,
+    UndeclaredPlaceholder,
+    name_hint,
+)
 from .hashing import hash_value
 from .observe import Observer
 from .redaction import Sensitive
@@ -39,57 +45,60 @@ Role = Literal["system", "user", "assistant"]
 _ROLES = ("system", "user", "assistant")
 
 
-def _validate_scope(section: Section, params: frozenset[str], path: str) -> None:
-    """Every placeholder / Input / Select-`on` must reference a declared param."""
+def _undeclared(
+    name: str, params: frozenset[str], message: str, path: str
+) -> UndeclaredPlaceholder:
+    suffix, fields = name_hint(name, params)
+    return UndeclaredPlaceholder(f"{message}{suffix}", section_path=path, fields=fields)
+
+
+def _collect_scope_problems(
+    section: Section, params: frozenset[str], path: str
+) -> list[PeisinoeError]:
+    """Every placeholder / Input / Select-`on` must reference a declared param.
+
+    Collects *all* offenders (across nested cases / items) so a malformed
+    template surfaces every problem at once.
+    """
+    out: list[PeisinoeError] = []
     if isinstance(section, Static):
         for part in section.parts:
             if isinstance(part, Text) and not part.raw:
-                for name in extract_placeholders(part.text):
-                    if name not in params:
-                        suffix, fields = name_hint(name, params)
-                        raise UndeclaredPlaceholder(
-                            f"placeholder {{{{{name}}}}} is not a declared param{suffix}",
-                            section_path=path,
-                            fields=fields,
-                        )
+                out += [
+                    _undeclared(n, params, f"placeholder {{{{{n}}}}} is not a declared param", path)
+                    for n in extract_placeholders(part.text)
+                    if n not in params
+                ]
             elif isinstance(part, Input) and part.param not in params:
-                suffix, fields = name_hint(part.param, params)
-                raise UndeclaredPlaceholder(
-                    f"Input references undeclared param {part.param!r}{suffix}",
-                    section_path=path,
-                    fields=fields,
-                )
+                msg = f"Input references undeclared param {part.param!r}"
+                out.append(_undeclared(part.param, params, msg, path))
     elif isinstance(section, Select):
         if section.on not in params:
-            suffix, fields = name_hint(section.on, params)
-            raise UndeclaredPlaceholder(
-                f"Select selects on undeclared param {section.on!r}{suffix}",
-                section_path=path,
-                fields=fields,
+            out.append(
+                _undeclared(
+                    section.on, params, f"Select selects on undeclared param {section.on!r}", path
+                )
             )
         for key, case in section.cases.items():
-            _validate_scope(case, params, f"{path} > {key}")
+            out += _collect_scope_problems(case, params, f"{path} > {key}")
     elif isinstance(section, Arrange):
         if section.on not in params:
-            suffix, fields = name_hint(section.on, params)
-            raise UndeclaredPlaceholder(
-                f"Arrange selects on undeclared param {section.on!r}{suffix}",
-                section_path=path,
-                fields=fields,
+            out.append(
+                _undeclared(
+                    section.on, params, f"Arrange selects on undeclared param {section.on!r}", path
+                )
             )
         for key, item in section.items.items():
-            _validate_scope(item, params, f"{path} > {key}")
+            out += _collect_scope_problems(item, params, f"{path} > {key}")
     elif isinstance(section, Child):
         for value in section.bind.values():
             if isinstance(value, str):
-                for name in extract_placeholders(value):
-                    if name not in params:
-                        suffix, fields = name_hint(name, params)
-                        raise UndeclaredPlaceholder(
-                            f"bind value references undeclared param {name!r}{suffix}",
-                            section_path=path,
-                            fields=fields,
-                        )
+                out += [
+                    _undeclared(n, params, f"bind value references undeclared param {n!r}", path)
+                    for n in extract_placeholders(value)
+                    if n not in params
+                ]
+    return out
 
 
 class Unit:
@@ -116,14 +125,21 @@ class Unit:
         self.joiner = joiner
 
         param_names = frozenset(seen_params)
+        problems: list[PeisinoeError] = []
         seen_sections: set[str] = set()
         for section in self.sections:
             if section.name in seen_sections:
-                raise DuplicateSection(
-                    f"two sections named {section.name!r} in unit {name!r}"
+                problems.append(
+                    DuplicateSection(f"two sections named {section.name!r} in unit {name!r}")
                 )
             seen_sections.add(section.name)
-            _validate_scope(section, param_names, f"{name} > {section.name}")
+            problems.extend(
+                _collect_scope_problems(section, param_names, f"{name} > {section.name}")
+            )
+        if len(problems) == 1:
+            raise problems[0]
+        if problems:
+            raise BuildValidationError(problems)
 
     @cached_property
     def sha(self) -> str:
