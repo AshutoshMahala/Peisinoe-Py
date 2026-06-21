@@ -9,10 +9,12 @@ model — these are pure, content-addressable descriptions (Tier 1, see
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import hashlib
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from peisinoe_core import ReachableConfig
+from peisinoe_core.canonical import canonical_encode
 
 # A value canonical_encode accepts: None | int | str | list | dict[str, ...].
 # NOT float or bool (canonical rejects them — encode decimals as str, bools as
@@ -122,3 +124,65 @@ class Exclude:
     def __post_init__(self) -> None:
         if not self.key:
             raise ValueError("Exclude.key must be non-empty")
+
+    @classmethod
+    def combos(
+        cls, combos: Sequence[Mapping[str, str] | Sequence[tuple[str, str]]]
+    ) -> Exclude:
+        """A **content-addressed** exclude from declared forbidden combinations.
+
+        Each combo is a ``{section_path: value}`` mapping (or a sequence of
+        ``(path, value)`` pairs — use that form to repeat a path). A config is
+        dropped if it matches **any** combo: every pair must hold, where a pair
+        matches a **Select** by equality and an **Arrange** by *item-membership*.
+
+        **Arrange matching is item-membership, not exact order** — ``{"body": "b"}``
+        drops any order *containing* ``b``, regardless of position. It cannot
+        express "exact order ``[a, b]``"; to require *both* ``a`` **and** ``b``,
+        pass repeated pairs ``[("body", "a"), ("body", "b")]`` (a dict can't —
+        keys collapse). For exact order, use the predicate form.
+
+        The ``key`` is derived from the combos' content, so identical combos (any
+        order, with duplicates) yield the same ``key`` — no manual versioning. An
+        empty combination is **rejected** (it would match every config).
+        """
+        seen: set[tuple[tuple[str, str], ...]] = set()
+        for combo in combos:
+            items: Iterable[tuple[str, str]] = (
+                combo.items() if isinstance(combo, Mapping) else combo
+            )
+            pairs = tuple(
+                sorted((_combo_str(k, "path"), _combo_str(v, "value")) for k, v in items)
+            )
+            if not pairs:
+                raise ValueError(
+                    "Exclude.combos: an empty combination matches every config; "
+                    "pass at least one (path, value) pair"
+                )
+            seen.add(pairs)
+        normalized = sorted(seen)
+        payload = canonical_encode([[list(pair) for pair in combo] for combo in normalized])
+        key = "combos:" + hashlib.sha256(payload).hexdigest()
+
+        def predicate(config: ReachableConfig) -> bool:
+            return any(_config_matches_combo(config, combo) for combo in normalized)
+
+        return cls(key=key, predicate=predicate)
+
+
+def _combo_str(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"Exclude.combos: {what} must be str, got {type(value).__name__}")
+    return value
+
+
+def _config_matches_combo(config: ReachableConfig, combo: tuple[tuple[str, str], ...]) -> bool:
+    """True if every (path, value) holds — equality for a Select, membership for an Arrange."""
+    for path, value in combo:
+        selection = config.selections.get(path)
+        if isinstance(selection, list):
+            if value not in selection:
+                return False
+        elif selection != value:
+            return False
+    return True

@@ -234,6 +234,93 @@ def test_exclude_requires_key() -> None:
         Exclude("", _is_free)
 
 
+def test_exclude_combos_drops_matching_configs() -> None:
+    pruned = plan(tiered_unit(), [SPEC], exclude=Exclude.combos([{"U > rules": "free"}]))
+    assert len(pruned.reachable) == 1
+    assert all(c.selections.get("U > rules") != "free" for c in pruned.reachable)
+
+
+def test_exclude_combos_is_content_addressed() -> None:
+    a = Exclude.combos([{"U > rules": "free"}])
+    a_again = Exclude.combos([{"U > rules": "free"}, {"U > rules": "free"}])  # dup
+    b = Exclude.combos([{"U > rules": "pro"}])
+    assert a.key == a_again.key  # content-addressed, dedupe-stable
+    assert a == a_again  # equality by key (predicate excluded from compare)
+    assert a.key != b.key
+    # same fingerprint for the same combos, different for different combos
+    fp_a = plan(tiered_unit(), [SPEC], exclude=a).plan_fingerprint
+    assert fp_a == plan(tiered_unit(), [SPEC], exclude=a_again).plan_fingerprint
+    assert fp_a != plan(tiered_unit(), [SPEC], exclude=b).plan_fingerprint
+
+
+def test_exclude_combos_matches_arrange_items() -> None:
+    arr = p.Unit(
+        "U",
+        params=("layout",),
+        sections=(
+            p.Arrange(
+                "body",
+                on="layout",
+                items={
+                    "a": p.Static("a", "[A]", tags=("a-tag",)),
+                    "b": p.Static("b", "[B]", tags=("b-tag",)),
+                },
+            ),
+        ),
+    )
+    pruned = plan(
+        arr,
+        [EvalSpec("m", Target(all_of=("a-tag",)), "s:v1")],
+        domains={"layout": [("a",), ("a", "b")]},
+        exclude=Exclude.combos([{"U > body": "b"}]),  # drop any order containing 'b'
+    )
+    assert len(pruned.reachable) == 1
+    assert all("b" not in c.selections["U > body"] for c in pruned.reachable)
+
+
+def test_exclude_combos_rejects_non_str() -> None:
+    with pytest.raises(TypeError, match="value must be str"):
+        Exclude.combos([{"U > rules": 1}])  # type: ignore[dict-item]
+
+
+def test_exclude_combos_rejects_empty_combination() -> None:
+    with pytest.raises(ValueError, match="empty combination"):
+        Exclude.combos([{}])  # would match (and exclude) everything
+
+
+def test_exclude_combos_pairs_form_equivalent_to_dict() -> None:
+    # the same single constraint, two spellings → same content-addressed key
+    from_dict = Exclude.combos([{"U > rules": "free"}])
+    from_pairs = Exclude.combos([[("U > rules", "free")]])
+    assert from_dict.key == from_pairs.key
+
+
+def test_exclude_combos_pairs_form_requires_both_items() -> None:
+    arr = p.Unit(
+        "U",
+        params=("layout",),
+        sections=(
+            p.Arrange(
+                "body",
+                on="layout",
+                items={
+                    "a": p.Static("a", "[A]", tags=("a-tag",)),
+                    "b": p.Static("b", "[B]", tags=("b-tag",)),
+                },
+            ),
+        ),
+    )
+    # repeated path → "contains BOTH a and b"; only [a, b] is dropped, [a] and [b] stay
+    pruned = plan(
+        arr,
+        [EvalSpec("m", Target(any_of=("a-tag", "b-tag")), "s:v1")],
+        domains={"layout": [("a",), ("a", "b"), ("b",)]},
+        exclude=Exclude.combos([[("U > body", "a"), ("U > body", "b")]]),
+    )
+    orders = {tuple(c.selections["U > body"]) for c in pruned.reachable}
+    assert orders == {("a",), ("b",)}
+
+
 # --- 8. deterministic task ordering -----------------------------------------
 
 
