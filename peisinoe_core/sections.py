@@ -11,6 +11,7 @@ children replaced by *their* shas.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -73,7 +74,7 @@ class Static:
     Bare strings are sugar for :class:`Text`.
     """
 
-    def __init__(self, name: str, *parts: Content | str) -> None:
+    def __init__(self, name: str, *parts: Content | str, tags: Sequence[str] = ()) -> None:
         if not name:
             raise ValueError("Static section name must be non-empty")
         if not parts:
@@ -82,6 +83,7 @@ class Static:
         self.parts: tuple[Content, ...] = tuple(
             Text(p) if isinstance(p, str) else p for p in parts
         )
+        self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
 
     @cached_property
     def sha(self) -> str:
@@ -105,6 +107,7 @@ class Select:
         on: str,
         cases: dict[str, Section],
         default: str | None = None,
+        tags: Sequence[str] = (),
     ) -> None:
         if not name:
             raise ValueError("Select section name must be non-empty")
@@ -118,6 +121,7 @@ class Select:
         self.on = on
         self.cases: dict[str, Section] = dict(cases)
         self.default = default
+        self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
 
     @cached_property
     def sha(self) -> str:
@@ -138,12 +142,19 @@ class Child:
     *parent's* scope via ``{{param}}`` (validated by the parent unit).
     """
 
-    def __init__(self, name: str, unit: Unit, bind: dict[str, Value] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        unit: Unit,
+        bind: dict[str, Value] | None = None,
+        tags: Sequence[str] = (),
+    ) -> None:
         if not name:
             raise ValueError("Child section name must be non-empty")
         self.name = name
         self.unit = unit
         self.bind: dict[str, Value] = dict(bind or {})
+        self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
         validate_bind_coverage(unit, self.bind, who=f"Child {name!r}")
 
     @cached_property
@@ -166,7 +177,9 @@ class Arrange:
     cases; the ``on`` param must resolve to a list of those keys.
     """
 
-    def __init__(self, name: str, *, on: str, items: dict[str, Section]) -> None:
+    def __init__(
+        self, name: str, *, on: str, items: dict[str, Section], tags: Sequence[str] = ()
+    ) -> None:
         if not name:
             raise ValueError("Arrange section name must be non-empty")
         if not items:
@@ -174,6 +187,7 @@ class Arrange:
         self.name = name
         self.on = on
         self.items: dict[str, Section] = dict(items)
+        self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
 
     @cached_property
     def sha(self) -> str:

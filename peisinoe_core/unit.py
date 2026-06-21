@@ -386,6 +386,7 @@ class ReachableConfig:
     structure_hash: str
     selections: dict[str, str | list[str]]
     inputs: dict[str, Value]
+    tags: frozenset[str]  # opaque labels reachable in this config (for eval targeting)
 
 
 def _bind_remap(
@@ -480,6 +481,7 @@ def _reachable(
         inputs: dict[str, Value] = {**filler, **base, **dict(zip(keys, combo, strict=True))}
         r = resolve_fn(inputs)
         out.setdefault(
-            r.structure_hash, ReachableConfig(r.structure_hash, dict(r.selections), inputs)
+            r.structure_hash,
+            ReachableConfig(r.structure_hash, dict(r.selections), inputs, r.tags),
         )
     return list(out.values())

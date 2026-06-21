@@ -47,6 +47,13 @@ def _str(d: Mapping[str, object], key: str) -> str:
     return v
 
 
+def _tags(d: Mapping[str, object]) -> tuple[str, ...]:
+    t = d.get("tags", [])
+    if not isinstance(t, list) or not all(isinstance(x, str) for x in t):
+        raise SerializationError("tags must be a list of strings")
+    return tuple(t)
+
+
 # --- values (scalars / Blob / Ref) -----------------------------------------
 
 
@@ -136,7 +143,12 @@ def _content_from_dict(d: object) -> Content:
 
 def _section_to_dict(s: Section) -> dict[str, object]:
     if isinstance(s, Static):
-        return {"kind": "static", "name": s.name, "parts": [_content_to_dict(p) for p in s.parts]}
+        return {
+            "kind": "static",
+            "name": s.name,
+            "parts": [_content_to_dict(p) for p in s.parts],
+            "tags": list(s.tags),
+        }
     if isinstance(s, Select):
         return {
             "kind": "select",
@@ -144,6 +156,7 @@ def _section_to_dict(s: Section) -> dict[str, object]:
             "on": s.on,
             "default": s.default,
             "cases": {k: _section_to_dict(v) for k, v in s.cases.items()},
+            "tags": list(s.tags),
         }
     if isinstance(s, Arrange):
         return {
@@ -151,6 +164,7 @@ def _section_to_dict(s: Section) -> dict[str, object]:
             "name": s.name,
             "on": s.on,
             "items": {k: _section_to_dict(v) for k, v in s.items.items()},
+            "tags": list(s.tags),
         }
     if isinstance(s, Child):
         return {
@@ -158,6 +172,7 @@ def _section_to_dict(s: Section) -> dict[str, object]:
             "name": s.name,
             "unit": unit_to_dict(s.unit),
             "bind": {k: _value_to_dict(v) for k, v in s.bind.items()},
+            "tags": list(s.tags),
         }
     raise SerializationError(f"unknown section: {type(s).__name__}")  # pragma: no cover
 
@@ -170,7 +185,7 @@ def _section_from_dict(d: object) -> Section:
         parts = _get(d, "parts")
         if not isinstance(parts, list):
             raise SerializationError("static parts must be a list")
-        return Static(_str(d, "name"), *[_content_from_dict(p) for p in parts])
+        return Static(_str(d, "name"), *[_content_from_dict(p) for p in parts], tags=_tags(d))
     if kind == "select":
         cases = _get(d, "cases")
         if not isinstance(cases, Mapping):
@@ -183,6 +198,7 @@ def _section_from_dict(d: object) -> Section:
             on=_str(d, "on"),
             cases={k: _section_from_dict(v) for k, v in cases.items()},
             default=default,
+            tags=_tags(d),
         )
     if kind == "arrange":
         items = _get(d, "items")
@@ -192,6 +208,7 @@ def _section_from_dict(d: object) -> Section:
             _str(d, "name"),
             on=_str(d, "on"),
             items={k: _section_from_dict(v) for k, v in items.items()},
+            tags=_tags(d),
         )
     if kind == "child":
         bind = _get(d, "bind")
@@ -201,6 +218,7 @@ def _section_from_dict(d: object) -> Section:
             _str(d, "name"),
             unit_from_dict_inner(_get(d, "unit")),
             bind={k: _value_from_dict(v) for k, v in bind.items()},
+            tags=_tags(d),
         )
     raise UnknownKind(f"unknown section kind {kind!r}")
 
@@ -420,6 +438,7 @@ def resolved_to_dict(rp: ResolvedPrompt) -> dict[str, object]:
         "name": rp.name,
         "selections": dict(rp.selections),
         "inputs": {k: _value_to_dict(v) for k, v in rp.inputs.items()},
+        "tags": sorted(rp.tags),
         "messages": [[role, _rnode_to_dict(root)] for role, root in rp.messages],
     }
 
@@ -454,4 +473,5 @@ def resolved_from_dict(d: Mapping[str, object]) -> ResolvedPrompt:
         tuple(messages),
         sel,
         {str(k): _value_from_dict(v) for k, v in inputs.items()},
+        frozenset(_tags(d)),
     )

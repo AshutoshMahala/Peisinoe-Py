@@ -269,6 +269,7 @@ def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, Value], s
 class _Resolver:
     def __init__(self, observer: Observer | None) -> None:
         self.selections: dict[str, str | list[str]] = {}
+        self.tags: set[str] = set()  # opaque labels of every reached section
         self.observer = observer
 
     def child_scope(
@@ -314,6 +315,7 @@ class _Resolver:
         raise TypeError(f"unknown content part: {type(part).__name__}")  # pragma: no cover
 
     def resolve_section(self, section: Section, scope: Scope, path: str) -> list[RNode]:
+        self.tags.update(section.tags)  # collect tags of sections actually reached
         if isinstance(section, Static):
             return [self.resolve_part(p, scope, path) for p in section.parts]
         if isinstance(section, Child):
@@ -433,7 +435,9 @@ def resolve_unit(
         observer.on_event(ResolveBegan(name=unit.name, input_names=tuple(sorted(checked))))
     r = _Resolver(observer)
     root = r.resolve_unit(unit, scope, unit.name)
-    rp = ResolvedPrompt(unit.name, ((None, root),), dict(r.selections), dict(checked))
+    rp = ResolvedPrompt(
+        unit.name, ((None, root),), dict(r.selections), dict(checked), frozenset(r.tags)
+    )
     _emit_resolved(observer, rp)
     return rp
 
@@ -462,7 +466,9 @@ def resolve_assembly(
         path = f"[{i}:{m.role}] {m.unit.name}"
         cscope = r.child_scope(m.unit, m.bind, top, path)
         messages.append((m.role, r.resolve_unit(m.unit, cscope, path)))
-    rp = ResolvedPrompt(assembly.name, tuple(messages), dict(r.selections), dict(checked))
+    rp = ResolvedPrompt(
+        assembly.name, tuple(messages), dict(r.selections), dict(checked), frozenset(r.tags)
+    )
     _emit_resolved(observer, rp)
     return rp
 
@@ -494,11 +500,13 @@ class ResolvedPrompt:
         messages: tuple[tuple[str | None, RUnit], ...],
         selections: dict[str, str | list[str]],
         inputs: dict[str, Value],
+        tags: frozenset[str] = frozenset(),
     ) -> None:
         self.name = name
         self.messages = messages
         self.selections = selections
         self.inputs = inputs
+        self.tags = tags  # opaque labels reachable in this resolution (never hashed)
 
     @cached_property
     def structure_hash(self) -> str:
@@ -516,6 +524,7 @@ class ResolvedPrompt:
             "name": self.name,
             "selections": dict(self.selections),
             "input_names": sorted(self.inputs),
+            "tags": sorted(self.tags),
         }
         try:
             out["structure_hash"] = self.structure_hash
