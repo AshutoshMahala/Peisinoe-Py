@@ -59,11 +59,10 @@ class DatasetRun:
     unmatched: tuple[Unmatched, ...]
 
 
-def run(template: Template, plan: EvalPlan, model: Model) -> list[RunResult]:
-    """Run every task in ``plan`` against ``model`` (no dataset) and score it."""
+def run(template: Template, plan: EvalPlan, model: Model, *, repeats: int = 1) -> list[RunResult]:
+    """Run every task in ``plan`` against ``model`` (no dataset), ``repeats`` times each."""
     results: list[RunResult] = []
     for task in plan.tasks:
-        metric = task.spec.metric
         try:
             resolved = template.resolve(task.config.inputs)
             if resolved.structure_hash != task.config.structure_hash:
@@ -71,15 +70,19 @@ def run(template: Template, plan: EvalPlan, model: Model) -> list[RunResult]:
                     f"structure_hash mismatch: plan expects {task.config.structure_hash}, "
                     f"this template resolves {resolved.structure_hash} (plan/template differ)"
                 )
-            output = model.generate(materialize(resolved))
-        except Exception as exc:  # bad template, or a model that raised — record, don't crash
-            score = Score(metric, Verdict.ERROR, detail={"error": repr(exc)})
-            output = ModelOutput()
-        else:
-            score = _score(task, output)
-        results.append(
-            RunResult(task.config.structure_hash, task.eval_spec_hash, metric, score, output)
-        )
+        except Exception as exc:  # bad template — record one ERROR, don't crash
+            results.append(
+                RunResult(
+                    task.config.structure_hash,
+                    task.eval_spec_hash,
+                    task.spec.metric,
+                    Score(task.spec.metric, Verdict.ERROR, detail={"error": repr(exc)}),
+                    ModelOutput(),
+                )
+            )
+            continue
+        for repeat_index in range(repeats):
+            results.append(_execute(task, resolved, task.config.inputs, None, model, repeat_index))
     return results
 
 
@@ -90,6 +93,7 @@ def run_dataset(
     model: Model,
     *,
     cross: Cross = Cross.ALL,
+    repeats: int = 1,
 ) -> DatasetRun:
     """Run a dataset against a plan, crossing or pinning rows to variants."""
     results: list[RunResult] = []
@@ -106,7 +110,8 @@ def run_dataset(
                 if resolved.structure_hash != task.config.structure_hash:
                     continue  # row pins a different variant — legitimate skip
                 ran.add(row.id)
-                results.append(_execute(task, resolved, combined, row, model))
+                for repeat_index in range(repeats):
+                    results.append(_execute(task, resolved, combined, row, model, repeat_index))
     else:  # PINNED
         by_structure = _tasks_by_structure(plan)
         for row in dataset:
@@ -117,7 +122,8 @@ def run_dataset(
             resolved_ok.add(row.id)
             for task in by_structure.get(resolved.structure_hash, ()):
                 ran.add(row.id)
-                results.append(_execute(task, resolved, inputs, row, model))
+                for repeat_index in range(repeats):
+                    results.append(_execute(task, resolved, inputs, row, model, repeat_index))
     return DatasetRun(tuple(results), _unmatched(dataset, ran, resolved_ok))
 
 
@@ -153,20 +159,23 @@ def _execute(
     task: EvalTask,
     resolved: ResolvedPrompt,
     inputs: Mapping[str, Value],
-    row: Row,
+    row: Row | None,
     model: Model,
     repeat_index: int = 0,
 ) -> RunResult:
     metric = task.spec.metric
+    prelude = row.prelude if row is not None else ()
+    expected = row.expected if row is not None else None
+    row_id = row.id if row is not None else None
     try:
-        output = model.generate((*row.prelude, *materialize(resolved)))
+        output = model.generate((*prelude, *materialize(resolved)))
     except Exception as exc:  # the harness misbehaved — record, don't crash
         score = Score(metric, Verdict.ERROR, detail={"error": repr(exc)})
         output = ModelOutput()
     else:
-        score = _score(task, output, inputs=inputs, expected=row.expected)
+        score = _score(task, output, inputs=inputs, expected=expected)
     return RunResult(
-        task.config.structure_hash, task.eval_spec_hash, metric, score, output, row.id, repeat_index
+        task.config.structure_hash, task.eval_spec_hash, metric, score, output, row_id, repeat_index
     )
 
 

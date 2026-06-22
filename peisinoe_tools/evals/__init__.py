@@ -10,6 +10,7 @@ identities (:func:`eval_spec_hash` / :func:`plan_fingerprint` /
 
 from __future__ import annotations
 
+from .aggregate import Aggregate, aggregate
 from .coverage import CoverageReport, coverage
 from .dataset import Row, from_records
 from .identity import (
@@ -39,8 +40,10 @@ from .scoring import (
 )
 from .spec import EvalSpec, Exclude, Target
 from .stale import StaleReport, stale
+from .store import InMemoryResultStore, ResultStore
 
 __all__ = [
+    "Aggregate",
     "AllOf",
     "AnyOf",
     "Contains",
@@ -53,10 +56,12 @@ __all__ = [
     "EvalSpec",
     "EvalTask",
     "Exclude",
+    "InMemoryResultStore",
     "Model",
     "ModelOutput",
     "Not",
     "Regex",
+    "ResultStore",
     "Row",
     "RunResult",
     "Score",
@@ -73,6 +78,7 @@ __all__ = [
     "Validate",
     "Validator",
     "Verdict",
+    "aggregate",
     "coverage",
     "eval_hash",
     "eval_spec_hash",
