@@ -13,9 +13,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from peisinoe_core import Assembly, ResolvedPrompt, Unit, Value, materialize
+from peisinoe_core import Assembly, Message, ResolvedPrompt, Unit, Value, materialize
 
+from .cache import Cache, cache_key
 from .dataset import Row
+from .identity import EvalRunMeta, run_fingerprint
 from .plan import EvalPlan, EvalTask
 from .runtime import Model, ModelOutput
 from .scoring import Score, ScoreContext, Scorer, Verdict
@@ -59,9 +61,18 @@ class DatasetRun:
     unmatched: tuple[Unmatched, ...]
 
 
-def run(template: Template, plan: EvalPlan, model: Model, *, repeats: int = 1) -> list[RunResult]:
+def run(
+    template: Template,
+    plan: EvalPlan,
+    model: Model,
+    *,
+    repeats: int = 1,
+    cache: Cache | None = None,
+    run_meta: EvalRunMeta | None = None,
+) -> list[RunResult]:
     """Run every task in ``plan`` against ``model`` (no dataset), ``repeats`` times each."""
     _require_positive_repeats(repeats)
+    run_fp = run_fingerprint(run_meta) if run_meta is not None else None
     results: list[RunResult] = []
     for task in plan.tasks:
         try:
@@ -83,7 +94,12 @@ def run(template: Template, plan: EvalPlan, model: Model, *, repeats: int = 1) -
             )
             continue
         for repeat_index in range(repeats):
-            results.append(_execute(task, resolved, task.config.inputs, None, model, repeat_index))
+            results.append(
+                _execute(
+                    task, resolved, task.config.inputs, None, model, repeat_index,
+                    cache=cache, run_fp=run_fp,
+                )
+            )
     return results
 
 
@@ -95,10 +111,13 @@ def run_dataset(
     *,
     cross: Cross = Cross.ALL,
     repeats: int = 1,
+    cache: Cache | None = None,
+    run_meta: EvalRunMeta | None = None,
 ) -> DatasetRun:
     """Run a dataset against a plan, crossing or pinning rows to variants."""
     _require_positive_repeats(repeats)
     _require_unique_ids(dataset)
+    run_fp = run_fingerprint(run_meta) if run_meta is not None else None
     results: list[RunResult] = []
     ran: set[str] = set()  # rows that produced ≥1 result
     resolved_ok: set[str] = set()  # rows whose inputs resolved at least once
@@ -114,7 +133,12 @@ def run_dataset(
                     continue  # row pins a different variant — legitimate skip
                 ran.add(row.id)
                 for repeat_index in range(repeats):
-                    results.append(_execute(task, resolved, combined, row, model, repeat_index))
+                    results.append(
+                        _execute(
+                            task, resolved, combined, row, model, repeat_index,
+                            cache=cache, run_fp=run_fp,
+                        )
+                    )
     else:  # PINNED
         by_structure = _tasks_by_structure(plan)
         for row in dataset:
@@ -126,7 +150,12 @@ def run_dataset(
             for task in by_structure.get(resolved.structure_hash, ()):
                 ran.add(row.id)
                 for repeat_index in range(repeats):
-                    results.append(_execute(task, resolved, inputs, row, model, repeat_index))
+                    results.append(
+                        _execute(
+                            task, resolved, inputs, row, model, repeat_index,
+                            cache=cache, run_fp=run_fp,
+                        )
+                    )
     return DatasetRun(tuple(results), _unmatched(dataset, ran, resolved_ok))
 
 
@@ -183,13 +212,16 @@ def _execute(
     row: Row | None,
     model: Model,
     repeat_index: int = 0,
+    *,
+    cache: Cache | None = None,
+    run_fp: str | None = None,
 ) -> RunResult:
     metric = task.spec.metric
     prelude = row.prelude if row is not None else ()
     expected = row.expected if row is not None else None
     row_id = row.id if row is not None else None
     try:
-        output = model.generate((*prelude, *materialize(resolved)))
+        output = _generate(model, resolved, prelude, cache, run_fp)
     except Exception as exc:  # the harness misbehaved — record, don't crash
         score = Score(metric, Verdict.ERROR, detail={"error": repr(exc)})
         output = ModelOutput()
@@ -198,6 +230,25 @@ def _execute(
     return RunResult(
         task.config.structure_hash, task.eval_spec_hash, metric, score, output, row_id, repeat_index
     )
+
+
+def _generate(
+    model: Model,
+    resolved: ResolvedPrompt,
+    prelude: Sequence[Message],
+    cache: Cache | None,
+    run_fp: str | None,
+) -> ModelOutput:
+    messages = (*prelude, *materialize(resolved))
+    if cache is None:
+        return model.generate(messages)
+    key = cache_key(resolved.instance_hash, prelude, run_fp)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    output = model.generate(messages)
+    cache.set(key, output)
+    return output
 
 
 def _score(

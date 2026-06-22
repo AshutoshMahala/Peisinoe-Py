@@ -11,7 +11,7 @@ bring-your-own, format-agnostic :class:`Validator`.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol, runtime_checkable
@@ -222,3 +222,121 @@ class AnyOf:
         else:
             verdict = Verdict.FAIL
         return Score(self.metric, verdict, detail={"verdicts": [v.value for v in verdicts]})
+
+
+# --- evidence assertions (usage + trajectory) -------------------------------
+# Numeric thresholds are encoded as str in `identity` (canonical rejects floats).
+# Missing evidence (the harness didn't report it) is SKIP, not FAIL.
+
+
+@dataclass(frozen=True)
+class MaxLatency:
+    """PASS if the reported latency is within ``ms`` (SKIP if not reported)."""
+
+    ms: float
+    metric: str = "max_latency"
+
+    @property
+    def identity(self) -> object:
+        return {"max_latency_ms": str(self.ms)}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        actual = ctx.output.usage.latency_ms
+        if actual is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no latency reported"})
+        return Score(self.metric, _verdict(actual <= self.ms), detail={"latency_ms": actual})
+
+
+@dataclass(frozen=True)
+class MaxCost:
+    """PASS if the reported cost is within ``cost`` (SKIP if not reported)."""
+
+    cost: float
+    metric: str = "max_cost"
+
+    @property
+    def identity(self) -> object:
+        return {"max_cost": str(self.cost)}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        actual = ctx.output.usage.cost
+        if actual is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no cost reported"})
+        return Score(self.metric, _verdict(actual <= self.cost), detail={"cost": actual})
+
+
+@dataclass(frozen=True)
+class MaxTokens:
+    """PASS if total tokens are within ``tokens`` (SKIP if not reported)."""
+
+    tokens: int
+    metric: str = "max_tokens"
+
+    @property
+    def identity(self) -> object:
+        return {"max_tokens": self.tokens}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        actual = ctx.output.usage.total_tokens
+        if actual is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no tokens reported"})
+        return Score(self.metric, _verdict(actual <= self.tokens), detail={"total_tokens": actual})
+
+
+@dataclass(frozen=True)
+class StepCount:
+    """PASS if the transcript has at most ``max_steps`` steps."""
+
+    max_steps: int
+    metric: str = "step_count"
+
+    @property
+    def identity(self) -> object:
+        return {"step_count_max": self.max_steps}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        n = len(ctx.output.transcript)
+        return Score(self.metric, _verdict(n <= self.max_steps), detail={"steps": n})
+
+
+class ToolSequence:
+    """PASS if the named tools were called in this order (as a subsequence)."""
+
+    def __init__(self, *names: str, metric: str = "tool_sequence") -> None:
+        self.names = names
+        self.metric = metric
+
+    @property
+    def identity(self) -> object:
+        return {"tool_sequence": list(self.names)}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        actual = _tool_names(ctx.output)
+        ok = _is_subsequence(self.names, actual)
+        return Score(self.metric, _verdict(ok), detail={"calls": actual})
+
+
+@dataclass(frozen=True)
+class NoErrors:
+    """PASS if no transcript step reported an error."""
+
+    metric: str = "no_errors"
+
+    @property
+    def identity(self) -> object:
+        return {"no_errors": 1}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        errors = [step.error for step in ctx.output.transcript if step.error]
+        return Score(self.metric, _verdict(not errors), detail={"errors": errors})
+
+
+def _tool_names(output: ModelOutput) -> list[str]:
+    if output.transcript:
+        return [call.name for step in output.transcript for call in step.tool_calls]
+    return [call.name for call in output.tool_calls]
+
+
+def _is_subsequence(needles: Sequence[str], haystack: Sequence[str]) -> bool:
+    it = iter(haystack)
+    return all(needle in it for needle in needles)

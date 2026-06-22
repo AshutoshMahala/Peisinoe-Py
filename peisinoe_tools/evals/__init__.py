@@ -11,6 +11,7 @@ identities (:func:`eval_spec_hash` / :func:`plan_fingerprint` /
 from __future__ import annotations
 
 from .aggregate import Aggregate, aggregate
+from .cache import Cache, InMemoryCache, cache_key
 from .coverage import CoverageReport, coverage
 from .dataset import Row, from_records
 from .identity import (
@@ -20,6 +21,7 @@ from .identity import (
     plan_fingerprint,
     run_fingerprint,
 )
+from .pairwise import PairwiseScorer, pairwise
 from .plan import EvalPlan, EvalTask, plan
 from .run import Cross, DatasetRun, RunResult, Unmatched, run, run_dataset
 from .runtime import Model, ModelOutput, SimulatedModel, Step, ToolCall, Usage
@@ -28,12 +30,18 @@ from .scoring import (
     AnyOf,
     Contains,
     Equals,
+    MaxCost,
+    MaxLatency,
+    MaxTokens,
+    NoErrors,
     Not,
     Regex,
     Score,
     ScoreContext,
     Scorer,
+    StepCount,
     ToolCalled,
+    ToolSequence,
     Validate,
     Validator,
     Verdict,
@@ -46,6 +54,7 @@ __all__ = [
     "Aggregate",
     "AllOf",
     "AnyOf",
+    "Cache",
     "Contains",
     "CoverageReport",
     "Cross",
@@ -56,10 +65,16 @@ __all__ = [
     "EvalSpec",
     "EvalTask",
     "Exclude",
+    "InMemoryCache",
     "InMemoryResultStore",
+    "MaxCost",
+    "MaxLatency",
+    "MaxTokens",
     "Model",
     "ModelOutput",
+    "NoErrors",
     "Not",
+    "PairwiseScorer",
     "Regex",
     "ResultStore",
     "Row",
@@ -70,19 +85,23 @@ __all__ = [
     "SimulatedModel",
     "StaleReport",
     "Step",
+    "StepCount",
     "Target",
     "ToolCall",
     "ToolCalled",
+    "ToolSequence",
     "Unmatched",
     "Usage",
     "Validate",
     "Validator",
     "Verdict",
     "aggregate",
+    "cache_key",
     "coverage",
     "eval_hash",
     "eval_spec_hash",
     "from_records",
+    "pairwise",
     "plan",
     "plan_fingerprint",
     "run",
