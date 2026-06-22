@@ -37,13 +37,20 @@ def pairwise(
     candidate: Sequence[RunResult],
     baseline: Sequence[RunResult],
     scorer: PairwiseScorer,
+    *,
+    baseline_id: str,
 ) -> list[RunResult]:
     """Compare ``candidate`` results to ``baseline`` results, paired by full key.
 
     The returned results carry a **distinct** ``eval_spec_hash`` (minted from the
-    candidate's spec hash + the scorer's identity) and the comparison metric — so a
-    pairwise-judge result is never confused with an absolute eval result.
+    candidate's spec hash + the scorer's identity + ``baseline_id``) and the
+    comparison metric — so a pairwise-judge result is never confused with an
+    absolute eval, and comparing one candidate against *different* baselines yields
+    *different* identities. ``baseline_id`` identifies which baseline this is (a
+    model id / run id) — required, since results don't yet carry run identity.
     """
+    if not baseline_id:
+        raise ValueError("pairwise requires a non-empty baseline_id to identify the baseline")
     by_key = {_key(result): result for result in baseline}
     out: list[RunResult] = []
     for cand in candidate:
@@ -52,7 +59,8 @@ def pairwise(
             continue  # no baseline counterpart to compare against
         score = scorer.compare(cand.output, base.output)
         pairwise_hash = eval_hash(
-            "pairwise-spec", {"candidate": cand.eval_spec_hash, "scorer": scorer.identity}
+            "pairwise-spec",
+            {"candidate": cand.eval_spec_hash, "scorer": scorer.identity, "baseline": baseline_id},
         )
         out.append(replace(cand, eval_spec_hash=pairwise_hash, metric=score.metric, score=score))
     return out

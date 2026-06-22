@@ -106,7 +106,11 @@ class Regex:
 
 @dataclass(frozen=True)
 class ToolCalled:
-    """Assert the model called a tool named ``name``."""
+    """Assert tool ``name`` was called (anywhere — transcript or final tool calls).
+
+    Combine with :class:`Not` for the "must **not** be called" case:
+    ``Not(ToolCalled("delete"))``.
+    """
 
     name: str
     metric: str = "tool_called"
@@ -116,7 +120,7 @@ class ToolCalled:
         return {"tool_called": self.name}
 
     def score(self, ctx: ScoreContext) -> Score:
-        ok = any(call.name == self.name for call in ctx.output.tool_calls)
+        ok = self.name in _tool_names(ctx.output)
         return Score(self.metric, _verdict(ok), detail={"name": self.name})
 
 

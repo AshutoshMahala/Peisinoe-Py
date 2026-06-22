@@ -14,6 +14,7 @@ from peisinoe_tools.evals import (
     MaxTokens,
     ModelOutput,
     NoErrors,
+    Not,
     Score,
     ScoreContext,
     SimulatedModel,
@@ -21,6 +22,7 @@ from peisinoe_tools.evals import (
     StepCount,
     Target,
     ToolCall,
+    ToolCalled,
     ToolSequence,
     Usage,
     Verdict,
@@ -62,6 +64,24 @@ def test_trajectory_assertions() -> None:
     assert ToolSequence("search", "summarize").score(ctx).verdict is Verdict.PASS
     assert ToolSequence("summarize", "search").score(ctx).verdict is Verdict.FAIL  # order matters
     assert NoErrors().score(ctx).verdict is Verdict.PASS
+
+
+def test_tool_called_present_absent_and_must_not_call() -> None:
+    called = ScoreContext(output=ModelOutput(tool_calls=(ToolCall("search"),)))
+    absent = ScoreContext(output=ModelOutput())  # no tools at all
+    # plain "was it called"
+    assert ToolCalled("search").score(called).verdict is Verdict.PASS
+    assert ToolCalled("search").score(absent).verdict is Verdict.FAIL
+    # "must NOT be called" via Not(ToolCalled(...))
+    assert Not(ToolCalled("search")).score(absent).verdict is Verdict.PASS
+    assert Not(ToolCalled("search")).score(called).verdict is Verdict.FAIL
+
+
+def test_tool_called_sees_mid_trajectory_calls() -> None:
+    # a tool used during the trajectory counts, even if absent from final tool_calls
+    out = ModelOutput(transcript=(Step("assistant", tool_calls=(ToolCall("search"),)),))
+    assert ToolCalled("search").score(ScoreContext(output=out)).verdict is Verdict.PASS
+    assert Not(ToolCalled("delete")).score(ScoreContext(output=out)).verdict is Verdict.PASS
 
 
 def test_no_errors_fails_on_errored_step() -> None:
@@ -108,12 +128,32 @@ def test_pairwise_compares_by_key() -> None:
     pl = plan(greet_unit(), [spec], domains={"name": ["x"]})
     candidate = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("longer answer")))
     baseline = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("hi")))
-    compared = pairwise(candidate, baseline, PreferLonger())
+    compared = pairwise(candidate, baseline, PreferLonger(), baseline_id="baseline-model")
     assert len(compared) == 1
     assert compared[0].score.verdict is Verdict.PASS  # candidate is longer
     # the pairwise result has a distinct identity + the comparison metric
     assert compared[0].metric == "prefer_longer"
     assert compared[0].eval_spec_hash != candidate[0].eval_spec_hash
+
+
+def test_pairwise_identity_distinguishes_baselines() -> None:
+    spec = EvalSpec("m", Target(all_of=("t",)), Contains("x"))
+    pl = plan(greet_unit(), [spec], domains={"name": ["x"]})
+    cand = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("hello")))
+    base1 = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("hi")))
+    base2 = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("yo")))
+    r1 = pairwise(cand, base1, PreferLonger(), baseline_id="b1")[0]
+    r2 = pairwise(cand, base2, PreferLonger(), baseline_id="b2")[0]
+    # same candidate + scorer, different baseline → distinct result identity
+    assert r1.eval_spec_hash != r2.eval_spec_hash
+
+
+def test_pairwise_requires_baseline_id() -> None:
+    spec = EvalSpec("m", Target(all_of=("t",)), Contains("x"))
+    pl = plan(greet_unit(), [spec], domains={"name": ["x"]})
+    cand = run(greet_unit(), pl, SimulatedModel.fixed(ModelOutput.from_text("a")))
+    with pytest.raises(ValueError, match="baseline_id"):
+        pairwise(cand, cand, PreferLonger(), baseline_id="")
 
 
 # --- caching ----------------------------------------------------------------
