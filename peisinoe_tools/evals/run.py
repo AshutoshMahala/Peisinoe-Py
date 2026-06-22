@@ -61,6 +61,7 @@ class DatasetRun:
 
 def run(template: Template, plan: EvalPlan, model: Model, *, repeats: int = 1) -> list[RunResult]:
     """Run every task in ``plan`` against ``model`` (no dataset), ``repeats`` times each."""
+    _require_positive_repeats(repeats)
     results: list[RunResult] = []
     for task in plan.tasks:
         try:
@@ -96,6 +97,8 @@ def run_dataset(
     repeats: int = 1,
 ) -> DatasetRun:
     """Run a dataset against a plan, crossing or pinning rows to variants."""
+    _require_positive_repeats(repeats)
+    _require_unique_ids(dataset)
     results: list[RunResult] = []
     ran: set[str] = set()  # rows that produced ≥1 result
     resolved_ok: set[str] = set()  # rows whose inputs resolved at least once
@@ -139,6 +142,24 @@ def _unmatched(
         reason = "no-targeted-variant" if row.id in resolved_ok else "unresolved"
         out.append(Unmatched(row.id, reason))
     return tuple(out)
+
+
+def _require_positive_repeats(repeats: int) -> None:
+    if repeats < 1:
+        raise ValueError(f"repeats must be >= 1, got {repeats}")
+
+
+def _require_unique_ids(dataset: Sequence[Row]) -> None:
+    # result identity is (structure_hash, eval_spec_hash, row_id, repeat_index),
+    # so duplicate ids would collide / hide rows — reject them up front
+    seen: set[str] = set()
+    dupes: set[str] = set()
+    for row in dataset:
+        if row.id in seen:
+            dupes.add(row.id)
+        seen.add(row.id)
+    if dupes:
+        raise ValueError(f"duplicate row id(s) in dataset: {sorted(dupes)}")
 
 
 def _try_resolve(template: Template, inputs: Mapping[str, Value]) -> ResolvedPrompt | None:

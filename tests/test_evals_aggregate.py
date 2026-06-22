@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import peisinoe_core as p
 from peisinoe_tools.evals import (
     Contains,
@@ -9,6 +11,7 @@ from peisinoe_tools.evals import (
     EvalSpec,
     InMemoryResultStore,
     ModelOutput,
+    Row,
     SimulatedModel,
     Target,
     aggregate,
@@ -60,6 +63,21 @@ def test_repeats_in_run() -> None:
     assert sorted({r.repeat_index for r in results}) == [0, 1]
 
 
+def test_repeats_must_be_positive() -> None:
+    pl = plan(two_variant_unit(), [SMOKE])
+    with pytest.raises(ValueError, match="repeats must be >= 1"):
+        run(two_variant_unit(), pl, SimulatedModel.echo(), repeats=0)
+    with pytest.raises(ValueError, match="repeats must be >= 1"):
+        run_dataset(two_variant_unit(), pl, [], SimulatedModel.echo(), repeats=0)
+
+
+def test_duplicate_row_ids_rejected() -> None:
+    pl = plan(two_variant_unit(), [SMOKE])
+    rows = [Row(id="dup", inputs={"name": "A"}), Row(id="dup", inputs={"name": "B"})]
+    with pytest.raises(ValueError, match="duplicate row id"):
+        run_dataset(two_variant_unit(), pl, rows, SimulatedModel.echo())
+
+
 # --- aggregation ------------------------------------------------------------
 
 
@@ -107,3 +125,16 @@ def test_in_memory_result_store() -> None:
     assert all(r.metric == "exact" for r in store.get(metric="exact"))
     assert len(store.get(row_id="0")) == 1
     assert store.get(metric="missing") == []
+
+
+def test_store_filters_by_full_key_including_repeat() -> None:
+    spec = EvalSpec("exact", Target(all_of=("t",)), Equals())
+    pl = plan(exact_unit(), [spec], domains={"name": ["x"]})
+    rows = from_records([{"name": "a", "expected": "yes"}])
+    dr = run_dataset(
+        exact_unit(), pl, rows, SimulatedModel.fixed(ModelOutput.from_text("yes")), repeats=3
+    )
+    store = InMemoryResultStore()
+    store.extend(dr.results)
+    assert len(store.get(row_id="0")) == 3
+    assert len(store.get(row_id="0", repeat_index=1)) == 1  # the full key is queryable

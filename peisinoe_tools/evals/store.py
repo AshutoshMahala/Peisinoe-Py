@@ -44,6 +44,7 @@ class InMemoryResultStore:
         eval_spec_hash: str | None = None,
         metric: str | None = None,
         row_id: str | None = None,
+        repeat_index: int | None = None,
     ) -> list[RunResult]:
         return [
             r
@@ -52,4 +53,5 @@ class InMemoryResultStore:
             and (eval_spec_hash is None or r.eval_spec_hash == eval_spec_hash)
             and (metric is None or r.metric == metric)
             and (row_id is None or r.row_id == row_id)
+            and (repeat_index is None or r.repeat_index == repeat_index)
         ]
