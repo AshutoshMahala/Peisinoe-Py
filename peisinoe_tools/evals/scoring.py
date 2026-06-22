@@ -138,3 +138,87 @@ class Validate:
 
     def score(self, ctx: ScoreContext) -> Score:
         return Score(self.metric, _verdict(self.validator(ctx)), detail={"key": self.key})
+
+
+@dataclass(frozen=True)
+class Equals:
+    """Assert the output text equals the row's ``expected`` (a text convenience)."""
+
+    metric: str = "equals"
+
+    @property
+    def identity(self) -> object:
+        return {"equals": "text"}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        if ctx.expected is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no expected"})
+        return Score(self.metric, _verdict(ctx.output.text == ctx.expected))
+
+
+_FLIP = {Verdict.PASS: Verdict.FAIL, Verdict.FAIL: Verdict.PASS}
+
+
+@dataclass(frozen=True)
+class Not:
+    """Invert a scorer's verdict (PASS↔FAIL; ERROR/SKIP/PARTIAL pass through)."""
+
+    scorer: Scorer
+    metric: str = "not"
+
+    @property
+    def identity(self) -> object:
+        return {"not": self.scorer.identity}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        inner = self.scorer.score(ctx)
+        flipped = _FLIP.get(inner.verdict, inner.verdict)
+        return Score(self.metric, flipped, detail={"inner": inner.verdict.value})
+
+
+class AllOf:
+    """PASS iff every sub-scorer passes (ERROR if any errored)."""
+
+    def __init__(self, *scorers: Scorer, metric: str = "all") -> None:
+        if not scorers:
+            raise ValueError("AllOf requires at least one scorer")
+        self.scorers = scorers
+        self.metric = metric
+
+    @property
+    def identity(self) -> object:
+        return {"all": [s.identity for s in self.scorers]}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        verdicts = [s.score(ctx).verdict for s in self.scorers]
+        if Verdict.ERROR in verdicts:
+            verdict = Verdict.ERROR
+        elif all(v is Verdict.PASS for v in verdicts):
+            verdict = Verdict.PASS
+        else:
+            verdict = Verdict.FAIL
+        return Score(self.metric, verdict, detail={"verdicts": [v.value for v in verdicts]})
+
+
+class AnyOf:
+    """PASS iff any sub-scorer passes (else ERROR if any errored, else FAIL)."""
+
+    def __init__(self, *scorers: Scorer, metric: str = "any") -> None:
+        if not scorers:
+            raise ValueError("AnyOf requires at least one scorer")
+        self.scorers = scorers
+        self.metric = metric
+
+    @property
+    def identity(self) -> object:
+        return {"any": [s.identity for s in self.scorers]}
+
+    def score(self, ctx: ScoreContext) -> Score:
+        verdicts = [s.score(ctx).verdict for s in self.scorers]
+        if any(v is Verdict.PASS for v in verdicts):
+            verdict = Verdict.PASS
+        elif Verdict.ERROR in verdicts:
+            verdict = Verdict.ERROR
+        else:
+            verdict = Verdict.FAIL
+        return Score(self.metric, verdict, detail={"verdicts": [v.value for v in verdicts]})
