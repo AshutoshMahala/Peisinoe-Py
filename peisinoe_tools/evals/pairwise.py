@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
+from .identity import eval_hash
 from .run import RunResult
 from .runtime import ModelOutput
 from .scoring import Score
@@ -37,12 +38,21 @@ def pairwise(
     baseline: Sequence[RunResult],
     scorer: PairwiseScorer,
 ) -> list[RunResult]:
-    """Compare ``candidate`` results to ``baseline`` results, paired by full key."""
+    """Compare ``candidate`` results to ``baseline`` results, paired by full key.
+
+    The returned results carry a **distinct** ``eval_spec_hash`` (minted from the
+    candidate's spec hash + the scorer's identity) and the comparison metric — so a
+    pairwise-judge result is never confused with an absolute eval result.
+    """
     by_key = {_key(result): result for result in baseline}
     out: list[RunResult] = []
     for cand in candidate:
         base = by_key.get(_key(cand))
         if base is None:
             continue  # no baseline counterpart to compare against
-        out.append(replace(cand, score=scorer.compare(cand.output, base.output)))
+        score = scorer.compare(cand.output, base.output)
+        pairwise_hash = eval_hash(
+            "pairwise-spec", {"candidate": cand.eval_spec_hash, "scorer": scorer.identity}
+        )
+        out.append(replace(cand, eval_spec_hash=pairwise_hash, metric=score.metric, score=score))
     return out

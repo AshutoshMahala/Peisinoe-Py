@@ -295,7 +295,10 @@ class StepCount:
         return {"step_count_max": self.max_steps}
 
     def score(self, ctx: ScoreContext) -> Score:
-        n = len(ctx.output.transcript)
+        transcript = ctx.output.transcript
+        if transcript is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no transcript reported"})
+        n = len(transcript)
         return Score(self.metric, _verdict(n <= self.max_steps), detail={"steps": n})
 
 
@@ -327,11 +330,16 @@ class NoErrors:
         return {"no_errors": 1}
 
     def score(self, ctx: ScoreContext) -> Score:
-        errors = [step.error for step in ctx.output.transcript if step.error]
+        transcript = ctx.output.transcript
+        if transcript is None:
+            return Score(self.metric, Verdict.SKIP, detail={"reason": "no transcript reported"})
+        errors = [step.error for step in transcript if step.error]
         return Score(self.metric, _verdict(not errors), detail={"errors": errors})
 
 
 def _tool_names(output: ModelOutput) -> list[str]:
+    # tool evidence comes from the transcript if reported, else the output's tool calls
+    # (both are "reported", so ToolSequence does not SKIP — empty means "no tools called")
     if output.transcript:
         return [call.name for step in output.transcript for call in step.tool_calls]
     return [call.name for call in output.tool_calls]

@@ -53,7 +53,7 @@ class ModelOutput:
 
     content: tuple[Part, ...] = ()
     tool_calls: tuple[ToolCall, ...] = ()
-    transcript: tuple[Step, ...] = ()
+    transcript: tuple[Step, ...] | None = None  # None = no trajectory reported; () = reported empty
     usage: Usage = field(default_factory=Usage)
 
     @classmethod

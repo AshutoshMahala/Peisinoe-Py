@@ -14,10 +14,10 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from peisinoe_core import Assembly, Message, ResolvedPrompt, Unit, Value, materialize
+from peisinoe_core.errors import UnhashableContent
 
 from .cache import Cache, cache_key
 from .dataset import Row
-from .identity import EvalRunMeta, run_fingerprint
 from .plan import EvalPlan, EvalTask
 from .runtime import Model, ModelOutput
 from .scoring import Score, ScoreContext, Scorer, Verdict
@@ -68,11 +68,11 @@ def run(
     *,
     repeats: int = 1,
     cache: Cache | None = None,
-    run_meta: EvalRunMeta | None = None,
+    cache_namespace: str | None = None,
 ) -> list[RunResult]:
     """Run every task in ``plan`` against ``model`` (no dataset), ``repeats`` times each."""
     _require_positive_repeats(repeats)
-    run_fp = run_fingerprint(run_meta) if run_meta is not None else None
+    _require_cache_namespace(cache, cache_namespace)
     results: list[RunResult] = []
     for task in plan.tasks:
         try:
@@ -97,7 +97,7 @@ def run(
             results.append(
                 _execute(
                     task, resolved, task.config.inputs, None, model, repeat_index,
-                    cache=cache, run_fp=run_fp,
+                    cache=cache, cache_namespace=cache_namespace,
                 )
             )
     return results
@@ -112,12 +112,12 @@ def run_dataset(
     cross: Cross = Cross.ALL,
     repeats: int = 1,
     cache: Cache | None = None,
-    run_meta: EvalRunMeta | None = None,
+    cache_namespace: str | None = None,
 ) -> DatasetRun:
     """Run a dataset against a plan, crossing or pinning rows to variants."""
     _require_positive_repeats(repeats)
     _require_unique_ids(dataset)
-    run_fp = run_fingerprint(run_meta) if run_meta is not None else None
+    _require_cache_namespace(cache, cache_namespace)
     results: list[RunResult] = []
     ran: set[str] = set()  # rows that produced ≥1 result
     resolved_ok: set[str] = set()  # rows whose inputs resolved at least once
@@ -136,7 +136,7 @@ def run_dataset(
                     results.append(
                         _execute(
                             task, resolved, combined, row, model, repeat_index,
-                            cache=cache, run_fp=run_fp,
+                            cache=cache, cache_namespace=cache_namespace,
                         )
                     )
     else:  # PINNED
@@ -153,7 +153,7 @@ def run_dataset(
                     results.append(
                         _execute(
                             task, resolved, inputs, row, model, repeat_index,
-                            cache=cache, run_fp=run_fp,
+                            cache=cache, cache_namespace=cache_namespace,
                         )
                     )
     return DatasetRun(tuple(results), _unmatched(dataset, ran, resolved_ok))
@@ -176,6 +176,15 @@ def _unmatched(
 def _require_positive_repeats(repeats: int) -> None:
     if repeats < 1:
         raise ValueError(f"repeats must be >= 1, got {repeats}")
+
+
+def _require_cache_namespace(cache: Cache | None, cache_namespace: str | None) -> None:
+    # an instance_hash alone would reuse output across models — force a namespace
+    if cache is not None and not cache_namespace:
+        raise ValueError(
+            "caching requires a non-empty cache_namespace to key by model/params "
+            "(e.g. a model id, or run_fingerprint(meta))"
+        )
 
 
 def _require_unique_ids(dataset: Sequence[Row]) -> None:
@@ -214,14 +223,14 @@ def _execute(
     repeat_index: int = 0,
     *,
     cache: Cache | None = None,
-    run_fp: str | None = None,
+    cache_namespace: str | None = None,
 ) -> RunResult:
     metric = task.spec.metric
     prelude = row.prelude if row is not None else ()
     expected = row.expected if row is not None else None
     row_id = row.id if row is not None else None
     try:
-        output = _generate(model, resolved, prelude, cache, run_fp)
+        output = _generate(model, resolved, prelude, cache, cache_namespace)
     except Exception as exc:  # the harness misbehaved — record, don't crash
         score = Score(metric, Verdict.ERROR, detail={"error": repr(exc)})
         output = ModelOutput()
@@ -237,12 +246,15 @@ def _generate(
     resolved: ResolvedPrompt,
     prelude: Sequence[Message],
     cache: Cache | None,
-    run_fp: str | None,
+    cache_namespace: str | None,
 ) -> ModelOutput:
     messages = (*prelude, *materialize(resolved))
-    if cache is None:
+    if cache is None or cache_namespace is None:
         return model.generate(messages)
-    key = cache_key(resolved.instance_hash, prelude, run_fp)
+    try:
+        key = cache_key(resolved.instance_hash, prelude, cache_namespace)
+    except UnhashableContent:
+        return model.generate(messages)  # unhashable prelude ref — can't safely cache
     cached = cache.get(key)
     if cached is not None:
         return cached

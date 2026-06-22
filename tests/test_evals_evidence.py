@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import peisinoe_core as p
 from peisinoe_tools.evals import (
     Contains,
@@ -67,6 +69,16 @@ def test_no_errors_fails_on_errored_step() -> None:
     assert NoErrors().score(ctx).verdict is Verdict.FAIL
 
 
+def test_missing_transcript_is_skip_not_pass() -> None:
+    ctx = ScoreContext(output=ModelOutput.from_text("ok"))  # no transcript reported
+    assert StepCount(5).score(ctx).verdict is Verdict.SKIP
+    assert NoErrors().score(ctx).verdict is Verdict.SKIP
+    # an explicitly empty transcript IS evidence (reported, zero steps)
+    empty = ScoreContext(output=ModelOutput(transcript=()))
+    assert StepCount(5).score(empty).verdict is Verdict.PASS
+    assert NoErrors().score(empty).verdict is Verdict.PASS
+
+
 def test_evidence_assertion_identity_avoids_floats() -> None:
     # float thresholds are str-encoded in identity (canonical rejects floats)
     assert MaxCost(0.01).identity == {"max_cost": "0.01"}
@@ -99,6 +111,9 @@ def test_pairwise_compares_by_key() -> None:
     compared = pairwise(candidate, baseline, PreferLonger())
     assert len(compared) == 1
     assert compared[0].score.verdict is Verdict.PASS  # candidate is longer
+    # the pairwise result has a distinct identity + the comparison metric
+    assert compared[0].metric == "prefer_longer"
+    assert compared[0].eval_spec_hash != candidate[0].eval_spec_hash
 
 
 # --- caching ----------------------------------------------------------------
@@ -119,7 +134,25 @@ def test_cache_avoids_repeat_model_calls() -> None:
     model = CountingModel()
     cache = InMemoryCache()
     # 3 repeats of the same (prompt, prelude) → 1 model call, 3 results
-    results = run(greet_unit(), pl, model, repeats=3, cache=cache)
+    results = run(greet_unit(), pl, model, repeats=3, cache=cache, cache_namespace="m1@t0")
     assert len(results) == 3
     assert model.calls == 1
     assert all(r.score.verdict is Verdict.PASS for r in results)
+
+
+def test_cache_requires_namespace() -> None:
+    spec = EvalSpec("m", Target(all_of=("t",)), Contains("answer"))
+    pl = plan(greet_unit(), [spec], domains={"name": ["x"]})
+    with pytest.raises(ValueError, match="cache_namespace"):
+        run(greet_unit(), pl, CountingModel(), cache=InMemoryCache())  # no namespace
+
+
+def test_cache_namespace_isolates_models() -> None:
+    spec = EvalSpec("m", Target(all_of=("t",)), Contains("answer"))
+    pl = plan(greet_unit(), [spec], domains={"name": ["x"]})
+    cache = InMemoryCache()
+    a, b = CountingModel(), CountingModel()
+    run(greet_unit(), pl, a, cache=cache, cache_namespace="model-a")
+    run(greet_unit(), pl, b, cache=cache, cache_namespace="model-b")  # different model → no reuse
+    assert a.calls == 1
+    assert b.calls == 1  # would be 0 if the namespaces collided
