@@ -50,7 +50,10 @@ unit = p.Unit(
 r = unit.resolve({"name": "Ada"})
 r.structure_hash          # stable across all names
 r.instance_hash           # unique to (template, name="Ada")
-r.materialize_text()      # "Hello Ada."
+
+# materialize() is canonical: typed, role-tagged Messages of typed Parts.
+r.materialize()           # (Message(role=None, parts=(Text("Hello Ada."),)),)
+r.materialize_text()      # "Hello Ada." — convenience for the text-only case
 ```
 
 ### Branching, binding, multi-modal, roles

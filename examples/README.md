@@ -1,0 +1,38 @@
+# Examples
+
+Runnable scripts. Two kinds:
+
+## Run as-is — no setup
+
+These use only the library + a `SimulatedModel` (a mock), so they're instant,
+deterministic, and need no API key or server. They're also run by
+`tests/test_examples.py`, so they can't silently rot.
+
+```bash
+python examples/core/compose.py            # core: Unit/Select, the two hashes, materialize()
+python examples/evals/quickstart.py        # tag → plan → run → score → coverage
+python examples/evals/dataset.py           # cross rows over variants, aggregate
+python examples/evals/coverage_exclude.py  # branch coverage + excluding invalid combos
+```
+
+## Run against a real model — needs a dependency/service
+
+Reference adapters for the three integration modes. **Not** part of the package
+(copy and adapt); each header lists what it needs. Provider APIs change, so these
+may need updating.
+
+```bash
+python examples/integrations/ollama_openai.py        # any OpenAI-compatible server (Ollama/vLLM/LM Studio)
+python examples/integrations/mlx_local.py            # in-process MLX        (pip install mlx-lm)
+python examples/integrations/anthropic_sdk.py        # Anthropic SDK         (pip install anthropic + API key)
+python examples/integrations/diffusiongemma_mlx.py   # a DIFFUSION text model (mlx-vlm; non-autoregressive)
+python examples/integrations/multimodal_agent_mlx.py # an agent returning text + a real image (mlx-lm + mflux)
+```
+
+The last two show the design isn't text-only or autoregressive-only: a diffusion
+model and a multimodal agent (text + generated image) both run through the same
+pipeline with no special-casing.
+
+The only contract a model needs is the `Model` protocol —
+`generate(messages) -> ModelOutput`. Your generation settings (`temperature`,
+`thinking`, …) live in your adapter; the eval layer is settings-agnostic.

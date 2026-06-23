@@ -1,0 +1,21 @@
+"""Anti-rot: run every zero-setup example and assert it doesn't raise.
+
+The `examples/{core,evals}/` scripts use only the library + SimulatedModel, so
+they run here with no network/keys. `examples/integrations/` is skipped — those
+need a live model/service and are run by hand.
+"""
+
+from __future__ import annotations
+
+import runpy
+from pathlib import Path
+
+import pytest
+
+_EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+_RUNNABLE = sorted([*(_EXAMPLES / "core").glob("*.py"), *(_EXAMPLES / "evals").glob("*.py")])
+
+
+@pytest.mark.parametrize("script", _RUNNABLE, ids=lambda s: f"{s.parent.name}/{s.name}")
+def test_example_runs(script: Path) -> None:
+    runpy.run_path(str(script), run_name="__main__")

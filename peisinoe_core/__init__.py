@@ -17,7 +17,8 @@ Typical use::
     )
     resolved = unit.resolve({"name": "Ada"})
     resolved.structure_hash      # attribution key
-    resolved.materialize_text()  # "Hello Ada."
+    resolved.materialize()       # canonical: typed, role-tagged Messages of typed Parts
+    resolved.materialize_text()  # "Hello Ada." — convenience for the text-only case
 """
 
 from __future__ import annotations
