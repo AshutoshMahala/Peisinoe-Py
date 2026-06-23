@@ -1,0 +1,212 @@
+# Core
+
+`peisinoe_core` is **deterministic, content-addressed prompt composition**. You
+build prompts from typed, immutable values; resolve them against inputs
+(declarative branch selection + scoped variable binding); and every resolved
+structure and materialized instance gets a content-derived hash that is **stable
+across processes and languages**.
+
+It **produces prompts; it does not send them.** No model calls, no provider
+routing, no streaming, no telemetry — those belong to whatever consumes the
+prompts. The payoff of that restraint is that a prompt has a real *identity*: you
+can attribute, cache, diff, and enumerate it.
+
+Zero runtime dependencies — the standard library only.
+
+---
+
+## Getting started
+
+A `Unit` is a complete prompt: declared params, and an ordered list of sections.
+
+```python
+import peisinoe_core as p
+
+greeting = p.Unit("greeting", params=("name",), sections=(
+    p.Static("body", p.Text("Hello {{name}}.")),
+))
+
+r = greeting.resolve({"name": "Ada"})
+r.structure_hash      # identity of the *variant* (values excluded)
+r.instance_hash       # identity of *this filled prompt* (values included)
+r.materialize()       # (Message(role=None, parts=(Text("Hello Ada."),)),)
+r.materialize_text()  # "Hello Ada." — convenience for the text-only case
+```
+
+`materialize()` is canonical: typed, role-tagged `Message`s of typed `Part`s.
+`materialize_text()` is a convenience that only works when every part is text.
+
+That's the whole loop: **build → resolve → materialize**, with a content hash at
+every step.
+
+---
+
+## Concepts
+
+### Typed content, never bare strings
+
+A section's content is a sequence of **typed parts**, so multi-modal is native
+from day one — no painful migration later:
+
+- **`Text`** — UTF-8 text; the only part that takes `{{placeholders}}`.
+- **`Blob`** — inline bytes (an image, audio, any binary) with a media type.
+- **`Ref`** — external bytes *by reference* (a path, `s3://…`), identified by a
+  content `fingerprint` so it can be hashed without loading.
+- **`Input`** — a typed hole filled by an input value at resolve time; how a
+  `Blob`/`Ref` *input* enters a prompt (placeholders only work inside text).
+
+### Units and Assemblies — where roles live
+
+- A **`Unit`** is a self-contained prompt (params + sections). Its materialized
+  messages have **no role** (`role=None`).
+- An **`Assembly`** arranges units into **role-tagged messages**
+  (`system`/`user`/`assistant`) via `MessageSpec`. Roles live *only* here — a
+  unit doesn't know about them.
+
+### Branching, ordering, composition
+
+Three section kinds shape the prompt beyond static text:
+
+- **`Select`** — declarative branching on a param. The *one* mechanism for
+  feature flags, A/B variants, and value-based selection. Each case is itself a
+  section (so they nest).
+- **`Arrange`** — *ordered multi-select*: a list-valued param picks which items
+  appear **and in what order** (two orders of the same items are different
+  prompts → different hashes).
+- **`Child`** — composition: embed another unit, **binding** its params to the
+  parent's (`{"who": "{{person}}"}`).
+
+### The two identities (and a third)
+
+This is the heart of the core. Per-node hashes compose upward (a Merkle tree),
+giving you:
+
+- **`structure_hash`** — the resolved *structure*: which sections, which branch,
+  which order — **values excluded**. The attribution / eval-targeting key. Same
+  variant with different input values → **same** `structure_hash`.
+- **`instance_hash`** — structure **plus** values. The cache key. Different values
+  → different `instance_hash`.
+- **`full_version()`** — the *whole template*, all branches at once (an opt-in
+  id for "did the template change at all").
+
+All three are reproducible across processes and languages (a canonical,
+length-prefixed encoding + SHA-256), so they're real identities, not local
+object ids.
+
+### The reachable variant space is enumerable
+
+Because branching is declarative, the set of distinct variants a template can
+produce is finite and **enumerable** (`enumerate_reachable()`), deduped by
+`structure_hash`. This is what makes coverage and eval-targeting possible (see
+[evals](evals.md)).
+
+### Redaction — mark at the source
+
+Wrap a sensitive input with `sensitive(...)`. The taint rides with the value
+through binding and into the materialized text. Materialized parts then expose
+**two readers**: `get_raw()` (the real value — a deliberate, auditable exposure)
+and `get_safe(redactor)` (masked, for logs/displays). Sensitivity is metadata —
+it is **never hashed**, so it never changes a prompt's identity.
+
+### Materialization — when bytes are touched
+
+`materialize()` is the only stage that may load bytes. Its `policy` controls
+`Ref`s: `eager` loads them now; `lazy`/`hybrid` return a `Deferred` you load on
+demand. Materialization **never changes a hash** — identity is fixed at resolve
+time.
+
+---
+
+## How-to
+
+### Variables and defaults
+
+```python
+unit = p.Unit("u", params=(p.Param("tier", default="free"), "name"), sections=(
+    p.Static("hi", "Hi {{name}}."),
+))
+unit.required_inputs()   # ['name']  — params without a default
+```
+
+`{{name}}` substitutes inside `Text`. A `Param` may carry a default; params
+without one are required.
+
+### Branch with `Select`
+
+```python
+p.Select("plan", on="tier", cases={
+    "free": p.Static("f", "Basic."),
+    "pro":  p.Static("pp", "Priority."),
+}, default="free")
+```
+
+### Order/select with `Arrange`
+
+```python
+body = p.Arrange("body", on="layout", items={"a": p.Static("a", "[A]"), "b": p.Static("b", "[B]")})
+# unit.resolve({"layout": ("b", "a")})  -> "[B]\n\n[A]"   (order is significant)
+```
+
+### Compose with `Child`
+
+```python
+child  = p.Unit("c", params=("who",), sections=(p.Static("s", "Hello {{who}}."),))
+parent = p.Unit("par", params=("person",), sections=(
+    p.Child("c", child, bind={"who": "{{person}}"}),
+))
+parent.resolve({"person": "Bo"}).materialize_text()   # "Hello Bo."
+```
+
+### Multiple messages with roles (`Assembly`)
+
+```python
+asm = p.Assembly("chat", (
+    p.MessageSpec("system", system_unit, {"tier": "{{tier}}"}),
+    p.MessageSpec("user",   user_unit,   {"q": "{{q}}"}),
+))
+asm.resolve({"tier": "pro", "q": "hi"}).materialize()   # role-tagged Messages
+```
+
+### Multi-modal input (a `Blob`/`Ref`)
+
+```python
+unit = p.Unit("img", params=("photo",), sections=(p.Static("s", p.Input("photo")),))
+r = unit.resolve({"photo": p.Blob("image/png", png_bytes)})
+r.materialize()[0].parts    # (Blob('image/png', …),)
+```
+
+### Mark and redact sensitive values
+
+```python
+unit = p.Unit("s", params=("email",), sections=(p.Static("b", "Contact {{email}}."),))
+part = unit.resolve({"email": p.sensitive("a@b.com")}).materialize()[0].parts[0]
+part.get_raw()    # "Contact a@b.com."
+part.get_safe()   # "Contact [REDACTED]."   (only the tainted span is masked)
+```
+
+### Enumerate the variant space
+
+```python
+for config in unit.enumerate_reachable():
+    config.selections        # human-readable branch picture
+    config.structure_hash    # the variant's identity
+```
+
+### Get identities for attribution / caching
+
+```python
+r = unit.resolve(inputs)
+r.structure_hash   # attribute results to a variant (stable across input values)
+r.instance_hash    # cache key for this exact filled prompt
+unit.full_version()  # did the whole template change?
+```
+
+---
+
+## Reference
+
+The public surface is `peisinoe_core.__all__`; errors live under
+`peisinoe_core.errors` as coded diagnostics (the project's WDP — Waddling
+Diagnostic Protocol — e.g. `peisinoe:E.Resolve.Input.001`). Per-symbol API
+reference is intended to be auto-generated from docstrings. For the eval layer
+built on top of these identities, see [evals](evals.md).

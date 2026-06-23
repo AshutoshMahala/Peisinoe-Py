@@ -1,131 +1,116 @@
-# Peisinoe (Python core)
+# Peisinoe
 
-Deterministic, content-addressed **prompt composition** — the Python
-reference implementation of the Peisinoe core.
+**Deterministic, content-addressed prompt composition — with a structure-aware eval layer.**
 
-Peisinoe builds prompts from typed, immutable values, resolves them against
-inputs (declarative branch selection + scoped variable binding), and gives
-every resolved structure and materialized instance a content-derived hash
-that is stable across processes and languages. It does **not** call models,
-route to providers, stream, or collect telemetry — it produces prompts;
-consumers send them somewhere.
+Peisinoe builds prompts from typed, immutable values and gives every resolved
+prompt a content hash that is stable across processes and languages. Because the
+prompt's *structure* is explicit, you can enumerate its variants, target evals at
+them, and measure which parts your tests actually exercise.
 
-## Why
+It **produces prompts and scores their outputs.** The core never calls a model;
+the eval layer calls a **bring-your-own** `Model` you pass in and scores what it
+returns. What Peisinoe itself never does: ship a provider adapter, route, stream,
+or add a network dependency. That restraint is the point — a prompt with a real
+*identity* can be attributed, cached, diffed, covered, and compared. Zero runtime
+dependencies.
 
-- **Typed content from day one.** A message's content is a sequence of
-  typed parts (`Text`, `Blob`, `Ref`, `Input`) — never a bare string that
-  later needs a painful migration to support images/audio.
-- **Two identities, computed from per-node hashes.** `structure_hash` (the
-  resolved path, values excluded) is the A/B-attribution and
-  eval-invalidation key; `instance_hash` (path + values) is the cache key.
-  `full_version()` is the opt-in whole-design id.
-- **Declarative branching.** `Select` is the one mechanism for feature
-  flags, A/B variants, and value-based selection — and the full space of
-  branches is enumerable.
-- **Bring-your-own observability.** Structured events through a zero-dep
-  `Observer` protocol; events carry names, paths, hashes, sizes — never
-  content bytes or input values.
-- **Zero runtime dependencies.** Standard library only.
+## The problem
+
+A prompt is usually a string. Fine — until you have many (feature flags, A/B
+variants, tiers, few-shot permutations), and then you can't answer:
+
+- *Which exact prompt produced this result?*
+- *Did my evals exercise the `pro` branch, or only `free`?*
+- *Did "the same eval" change, or just the model?*
+
+Peisinoe answers these by treating a prompt as a **branching program** with a
+**content-addressed identity**, not a flat string.
+
+## A taste
+
+Compose a prompt; get its identity:
+
+```python
+import peisinoe_core as p
+
+support = p.Unit("support", params=("tier",), sections=(
+    p.Static("hi", "Hello!"),
+    p.Select("policy", on="tier", cases={
+        "free": p.Static("f", "Basic help."),
+        "pro":  p.Static("pp", "Priority help.", tags=("safety",)),
+    }, default="free"),
+))
+r = support.resolve({"tier": "pro"})
+r.structure_hash   # the variant (values excluded) — your attribution key
+r.materialize()    # typed, role-tagged Messages of typed Parts
+```
+
+Target an eval at a variant, then see what you missed:
+
+```python
+from peisinoe_tools.evals import EvalSpec, Target, Contains, plan, coverage
+
+spec = EvalSpec("mentions_help", Target(all_of=("safety",)), Contains("help"))
+pl = plan(support, [spec])
+coverage(pl).branches_uncovered   # ('support > policy=free',)  — the free branch is untested
+```
+
+## What makes it different
+
+If it feels unfamiliar, that's because it inverts a few defaults:
+
+- **Prompt as a *program*, not a string** — it branches, and the branch space is
+  enumerable.
+- **Identity is *content-addressed*, not named/versioned** — "the same prompt"
+  means the same bytes, not the same label.
+- **Target by *intent*, not *position*** — evals point at tags (what a block is
+  *about*), not block names (where it *is*).
+- **You ask "what did I *cover*?", not just "did it *pass*?"** — coverage of a
+  prompt's decision tree, which flat-string tools can't phrase.
+- **Record, don't control** — the eval layer scores what a bring-your-own model
+  returns; it never drives the model (so it works unchanged with multi-modal
+  output, agents, even diffusion models).
+
+## When (not) to use it
+
+**Use it** when you have prompt *variation* worth tracking — variants, tiers, A/B
+flags, evals you want to target and cover, or a need to attribute results to an
+exact prompt.
+
+**It won't** ship a provider adapter, route to providers, stream, or score by
+token log-probabilities (a deliberate boundary — it scores observed output, not
+model internals). You bring the `Model`; the eval layer calls it and scores what
+it returns.
+
+## Documentation
+
+- **[Core](docs/core.md)** — composition and the identity model (typed parts,
+  `structure_hash` / `instance_hash`, branching, redaction).
+- **[Evals](docs/evals.md)** — targeting by tags, coverage, datasets, scoring.
+- **[examples/](examples/)** — runnable scripts: zero-setup library demos
+  (`core/`, `evals/`) and real-model integrations (`integrations/`).
 
 ## Install (development)
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest          # 77 tests
-ruff check . && mypy peisinoe_core
+pytest
+ruff check . && mypy peisinoe_core peisinoe_tools
 ```
 
-## Quick start
+Two packages, knowledge flowing downward only: `peisinoe_core` (zero-dependency
+composition + identity) and `peisinoe_tools.evals` (the eval layer built on it).
 
-```python
-import peisinoe_core as p
+## The name
 
-# A single unit is a complete prompt.
-unit = p.Unit(
-    "greeting",
-    params=("name",),
-    sections=(p.Static("body", p.Text("Hello {{name}}.")),),
-)
-r = unit.resolve({"name": "Ada"})
-r.structure_hash          # stable across all names
-r.instance_hash           # unique to (template, name="Ada")
+Peisinoë is one of the Sirens — the singers whose *composed voices* drew sailors
+in. A fitting namesake for a library about composing prompts (and, with luck, a
+little luring). 🙂
 
-# materialize() is canonical: typed, role-tagged Messages of typed Parts.
-r.materialize()           # (Message(role=None, parts=(Text("Hello Ada."),)),)
-r.materialize_text()      # "Hello Ada." — convenience for the text-only case
-```
+---
 
-### Branching, binding, multi-modal, roles
-
-```python
-import peisinoe_core as p
-
-rules = p.Select(
-    "rules",
-    on="tier",
-    cases={
-        "free": p.Static("free", "Be brief."),
-        "pro": p.Static("pro", p.Text("Extended rules, limit {{limit}}.")),
-    },
-    default="free",
-)
-system = p.Unit(
-    "SystemPrompt",
-    params=("tier", "username", "diagram", p.Param("limit", default="10")),
-    sections=(
-        p.Static("heading", p.Text("You assist {{username}}.")),
-        rules,
-        p.Static("diagram", p.Input("diagram")),   # a typed hole for binary
-    ),
-)
-chat = p.Assembly(
-    "support",
-    messages=(
-        p.MessageSpec(
-            "system",
-            system,
-            bind={"tier": "{{tier}}", "username": "{{username}}", "diagram": "{{diagram}}"},
-        ),
-    ),
-)
-
-img = p.Ref("image/png", "s3://bucket/arch.png", fingerprint="9f2c...")
-r = chat.resolve({"tier": "pro", "username": "Ada", "diagram": img})
-r.selections              # {"[0:system] SystemPrompt > rules": "pro"}
-
-messages = r.materialize(policy="lazy")   # the image stays a Deferred until .load()
-chat.full_version()       # whole-design id (all branches; needs fingerprints)
-```
-
-### Serialize a compiled artifact
-
-```python
-import json
-data = json.dumps(r.to_dict())                       # the "object code"
-restored = p.ResolvedPrompt.from_dict(json.loads(data))
-assert restored.instance_hash == r.instance_hash      # bytes-stable identity
-```
-
-## Layout
-
-```
-peisinoe_core/
-├── canonical.py   # deterministic byte encoding (conformance surface)
-├── hashing.py     # SHA256 node_hash + HASHSPEC
-├── content.py     # Text, Blob, Ref, Input
-├── sections.py    # Param, Static, Select, Child
-├── unit.py        # Unit, Assembly, MessageSpec + build validation
-├── resolve.py     # resolution → ResolvedPrompt (+ structure/instance hash)
-├── materialize.py # Message, Deferred, eager/lazy/hybrid rendering
-├── sources.py     # ContentSource protocol, FileSource
-├── serialize.py   # to_dict / from_dict (schema 1)
-├── observe.py     # Observer protocol + events
-├── errors.py      # exception hierarchy (WDP codes)
-└── wdp.py         # diagnostic-code formatting
-
-testvectors/core.json   # golden hashes — the cross-language conformance lock
-```
-
-Regenerate vectors after an *intentional* hashing change (then bump
-`HASHSPEC`): `python -m tests.gen_vectors`.
+*Alpha / reference implementation.* The hashing is locked by golden vectors
+(`testvectors/core.json`) for cross-language conformance — regenerate after an
+*intentional* hashing change and bump `HASHSPEC`
+(`python -m tests.gen_vectors`).
