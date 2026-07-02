@@ -9,19 +9,37 @@ against the index, with cycle detection. Cross-package ``imports`` land next.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from peisinoe_core import Assembly, MessageSpec, Role, Unit
 
 from .coerce import require_str
-from .errors import CircularReference, DuplicateUnit, ManifestError, UnitNotFound
+from .errors import (
+    CircularReference,
+    DuplicateUnit,
+    ImportNotFound,
+    ImportPinMismatch,
+    ManifestError,
+    UnitNotFound,
+)
 from .manifest import build_bind
 from .parse import Parser, resolve_parser
 from .unit_loader import load_unit
 
 _ASSEMBLY_SUFFIX = ".prompt.yaml"
-_ASSEMBLY_KEYS = {"name", "parts"}  # assembly-level params/imports arrive later
+_ASSEMBLY_KEYS = {"name", "parts"}  # assembly-level params arrive later; imports live in index.yaml
+_INDEX_KEYS = {"name", "imports"}
+
+
+@dataclass(frozen=True)
+class _Import:
+    """A pinned cross-package unit import (from ``index.yaml``)."""
+
+    from_path: str  # another .prompt package, relative to this one
+    unit: str  # the unit's name within it
+    version: str  # full_version() pin
 
 
 def load(path: str | Path, *, parse: Parser | None = None) -> Package:
@@ -38,12 +56,20 @@ class Package:
     def __init__(self, folder: Path, parse: Parser | None) -> None:
         self._folder = folder
         self._parse = parse
+        self._name = folder.name
         self._assembly_paths: dict[str, Path] = {}
         self._unit_paths: dict[str, Path] = {}
+        self._imports: dict[str, _Import] = {}
         self._unit_cache: dict[str, Unit] = {}
         self._assembly_cache: dict[str, Assembly] = {}
+        self._ext_cache: dict[Path, Package] = {}
         self._building: set[str] = set()
         self._discover()
+        self._load_index()
+
+    @property
+    def name(self) -> str:
+        return self._name
 
     def _discover(self) -> None:
         for entry in sorted(self._folder.iterdir()):
@@ -64,6 +90,38 @@ class Package:
             raise DuplicateUnit(f"two units named {name!r} in package {self._folder.name!r}")
         self._unit_paths[name] = path
 
+    def _load_index(self) -> None:
+        index = self._folder / "index.yaml"
+        if not index.is_file():
+            return
+        data = resolve_parser(self._parse)(index.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ManifestError("index.yaml must be a mapping", path=str(index))
+        unknown = set(map(str, data)) - _INDEX_KEYS
+        if unknown:
+            raise ManifestError(f"index.yaml: unknown key(s) {sorted(unknown)}", path=str(index))
+        raw_name = data.get("name")
+        if raw_name is not None:
+            self._name = require_str(raw_name, "index.yaml 'name'")
+        self._imports = self._parse_imports(data.get("imports") or {})
+
+    def _parse_imports(self, spec: object) -> dict[str, _Import]:
+        if not isinstance(spec, dict):
+            raise ManifestError("index.yaml 'imports' must be a mapping")
+        out: dict[str, _Import] = {}
+        for raw_key, raw_val in spec.items():
+            key = require_str(raw_key, "import name")
+            if key in self._unit_paths:
+                raise DuplicateUnit(f"import {key!r} collides with a local unit")
+            if not isinstance(raw_val, dict):
+                raise ManifestError(f"import {key!r} must be a mapping")
+            out[key] = _Import(
+                from_path=require_str(raw_val.get("from"), f"import {key!r} 'from'"),
+                unit=require_str(raw_val.get("unit"), f"import {key!r} 'unit'"),
+                version=require_str(raw_val.get("version"), f"import {key!r} 'version'"),
+            )
+        return out
+
     def assemblies(self) -> list[str]:
         return sorted(self._assembly_paths)
 
@@ -76,6 +134,8 @@ class Package:
             return self._unit_cache[name]
         if name in self._building:
             raise CircularReference(f"circular unit reference at {name!r}")
+        if name in self._imports:
+            return self._resolve_import(name)
         if name not in self._unit_paths:
             raise UnitNotFound(f"no unit named {name!r} in package {self._folder.name!r}")
         self._building.add(name)
@@ -83,6 +143,29 @@ class Package:
             unit = load_unit(self._unit_paths[name], parse=self._parse, resolve_ref=self.unit)
         finally:
             self._building.discard(name)
+        self._unit_cache[name] = unit
+        return unit
+
+    def _resolve_import(self, name: str) -> Unit:
+        spec = self._imports[name]
+        ext_folder = (self._folder / spec.from_path).resolve()
+        if not ext_folder.is_dir():
+            raise ImportNotFound(f"import {name!r}: package {spec.from_path!r} not found")
+        ext = self._ext_cache.get(ext_folder)
+        if ext is None:
+            ext = Package(ext_folder, self._parse)
+            self._ext_cache[ext_folder] = ext
+        try:
+            unit = ext.unit(spec.unit)
+        except UnitNotFound as exc:
+            raise ImportNotFound(
+                f"import {name!r}: unit {spec.unit!r} not in {spec.from_path!r}"
+            ) from exc
+        actual = unit.full_version()
+        if actual != spec.version:
+            raise ImportPinMismatch(
+                f"import {name!r}: pinned {spec.version!r} but resolved {actual!r} (re-pin)"
+            )
         self._unit_cache[name] = unit
         return unit
 

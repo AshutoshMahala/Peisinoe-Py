@@ -126,3 +126,19 @@ class CircularReference(StorageError):
     primary = "Unit"
     sequence = 31  # project-specific CYCLE (mirrors the core's E.Build.Unit.031)
     _summary = "circular unit reference"
+
+
+class ImportNotFound(StorageError):
+    """``E.Load.Import.NOT_FOUND`` — an imported package or unit can't be resolved."""
+
+    primary = "Import"
+    sequence = Sequence.NOT_FOUND
+    _summary = "imported package or unit not found"
+
+
+class ImportPinMismatch(StorageError):
+    """``E.Load.Import.MISMATCH`` — an import's ``full_version()`` != the pin."""
+
+    primary = "Import"
+    sequence = Sequence.MISMATCH
+    _summary = "import pin does not match the resolved unit"
