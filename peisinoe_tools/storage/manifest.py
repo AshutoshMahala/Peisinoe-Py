@@ -31,7 +31,7 @@ from .coerce import as_str_list, coerce_default, require_str
 from .errors import ContentError, FileMissing, ManifestError, SectionKindError
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .markdown import media_type_for, read_parts
-from .parse import Parser, parse_file
+from .parse import Parser, parse_file, read_text_file
 from .paths import safe_join
 
 #: Resolve a unit *name* to a built ``Unit`` (a package supplies this for ``child:``).
@@ -163,7 +163,7 @@ def _include_file(name: str, rel: str, folder: Path, parse: Parser | None) -> St
     file = safe_join(folder, rel)
     if not file.is_file():
         raise FileMissing(f"included file not found: {rel!r}", path=rel)
-    front, body = split_front_matter(file.read_text(encoding="utf-8"))
+    front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
     parts = read_parts(body, root=file.parent, raw_text=fm.raw)
     return Static(name, *parts, tags=fm.tags)

@@ -24,7 +24,7 @@ from .errors import BundleNotFound, FileMissing
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .manifest import UnitResolver, load_manifest_unit
 from .markdown import read_parts
-from .parse import Parser
+from .parse import Parser, read_text_file
 
 
 def load_unit(
@@ -58,7 +58,7 @@ def _load_folder(p: Path, parse: Parser | None, resolve_ref: UnitResolver | None
 
 def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> Unit:
     """Compile one content file (L1 bare ``.md`` or L2 ``index.md``) into a ``Unit``."""
-    front, body = split_front_matter(file.read_text(encoding="utf-8"))
+    front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
     parts = read_parts(body, root=file.parent, raw_text=fm.raw)
     name = fm.name or default_name

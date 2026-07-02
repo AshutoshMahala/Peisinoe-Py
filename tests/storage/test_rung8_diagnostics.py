@@ -86,3 +86,32 @@ def test_malformed_front_matter_yaml_is_a_coded_error(tmp_path: Path) -> None:
     (tmp_path / "u.md").write_text("---\n{bad: [\n---\nHi.")
     with pytest.raises(E.FrontMatterError):
         load_unit(tmp_path / "u.md")
+
+
+def test_undecodable_file_is_a_coded_error(tmp_path: Path) -> None:
+    # Non-UTF-8 bytes must surface as a coded ManifestError, not a raw
+    # UnicodeDecodeError (the read is inside the coded-diagnostic contract).
+    pytest.importorskip("yaml")
+    from peisinoe_tools.storage import load_unit
+
+    unit = tmp_path / "u"
+    unit.mkdir()
+    (unit / "unit.yaml").write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(E.ManifestError):
+        load_unit(unit)
+
+
+def test_bom_in_unit_yaml_is_tolerated(tmp_path: Path) -> None:
+    # A UTF-8 BOM (Windows editors) must not break manifest parsing — stripped
+    # uniformly at the read boundary, so a BYO parser never sees it.
+    pytest.importorskip("yaml")
+    from peisinoe_tools.storage import load_unit
+
+    unit = tmp_path / "u"
+    unit.mkdir()
+    (unit / "unit.yaml").write_text(
+        "﻿name: u\nsections:\n  - name: s\n    text: hi\n", encoding="utf-8"
+    )
+    loaded = load_unit(unit)
+    assert loaded.name == "u"
+    assert loaded.resolve({}).materialize_text() == "hi"
