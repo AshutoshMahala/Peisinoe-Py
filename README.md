@@ -2,10 +2,11 @@
 
 **Deterministic, content-addressed prompt composition — with a structure-aware eval layer.**
 
-Peisinoe builds prompts from typed, immutable values and gives every resolved
-prompt a content hash that is stable across processes and languages. Because the
-prompt's *structure* is explicit, you can enumerate its variants, target evals at
-them, and measure which parts your tests actually exercise.
+Peisinoe builds prompts from typed, immutable values — in Python, or authored as
+files on disk and **loaded by name** — and gives every resolved prompt a content
+hash that is stable across processes and languages. Because the prompt's
+*structure* is explicit, you can enumerate its variants, target evals at them, and
+measure which parts your tests actually exercise.
 
 It **produces prompts and scores their outputs.** The core never calls a model;
 the eval layer calls a **bring-your-own** `Model` you pass in and scores what it
@@ -44,6 +45,27 @@ r = support.resolve({"tier": "pro"})
 r.structure_hash   # the variant (values excluded) — your attribution key
 r.materialize()    # typed, role-tagged Messages of typed Parts
 ```
+
+Or author prompts as files and **load them by name** — you never hand-parse YAML or
+wire up paths:
+
+```text
+support.prompt/              # a package (a ".prompt" folder)
+├── triage.prompt.yaml       # an assembly: named parts wired to units
+├── system/unit.yaml         # a unit: params + sections (Select, Child, …)
+└── user_message.md          # a unit: a bare Markdown file *is* a unit
+```
+
+```python
+from peisinoe_tools.storage import load
+
+pkg = load("support.prompt")                      # point at the folder once
+prompt = pkg["triage"]                            # get the assembly by name
+prompt.resolve({"tier": "pro", "question": "…"}).materialize()
+```
+
+A loaded prompt is byte-identical *in identity* to the hand-built one
+(`loaded.structure_hash == built.structure_hash`) — the loader is just a compiler.
 
 Target an eval at a variant, then see what you missed:
 
@@ -86,6 +108,8 @@ it returns.
 
 - **[Core](docs/core.md)** — composition and the identity model (typed parts,
   `structure_hash` / `instance_hash`, branching, redaction).
+- **[Storage](docs/storage.md)** — author prompts as `.prompt` folders and load
+  them by name (`unit.yaml` / `*.prompt.yaml`, params, imports).
 - **[Evals](docs/evals.md)** — targeting by tags, coverage, datasets, scoring.
 - **[examples/](examples/)** — runnable scripts: zero-setup library demos
   (`core/`, `evals/`) and real-model integrations (`integrations/`).
@@ -94,13 +118,16 @@ it returns.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,storage]"   # ".[storage]" adds the loader's YAML parser (or bring your own)
 pytest
 ruff check . && mypy peisinoe_core peisinoe_tools
 ```
 
-Two packages, knowledge flowing downward only: `peisinoe_core` (zero-dependency
-composition + identity) and `peisinoe_tools.evals` (the eval layer built on it).
+Knowledge flows downward only: `peisinoe_core` (zero-dependency composition +
+identity), `peisinoe_tools.evals` (the eval layer built on it), and
+`peisinoe_tools.storage` (an opt-in loader that compiles `.prompt` folders to the
+same core objects). The core stays dependency-free; only `storage` has an optional
+extra.
 
 ## The name
 

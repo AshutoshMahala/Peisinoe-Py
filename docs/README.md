@@ -5,6 +5,8 @@ New here? The project **[README](../README.md)** is the overview. Then dive in:
 - **[Core](core.md)** — deterministic, content-addressed prompt composition:
   typed parts, the two identities, branching (`Select`/`Arrange`/`Child`),
   redaction.
+- **[Storage](storage.md)** — author prompts as `.prompt` folders and load them by
+  name: units (`unit.yaml`/Markdown), assemblies (`*.prompt.yaml`), pinned imports.
 - **[Evals](evals.md)** — the structure-aware eval layer built on those
   identities: targeting by tags, coverage, datasets, scoring.
 - **[Examples](../examples/)** — runnable scripts: zero-setup library demos

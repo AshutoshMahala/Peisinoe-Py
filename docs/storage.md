@@ -1,0 +1,173 @@
+# Storage
+
+`peisinoe_tools.storage` lets you **author prompts as files** and **load them by
+name**. The loader is just a *compiler*: it turns a folder of files into the same
+`peisinoe_core` objects you'd build in Python — with the **same identity**
+(`loaded.structure_hash == built.structure_hash`). So everything in
+[core.md](core.md) and [evals.md](evals.md) applies unchanged to loaded prompts.
+
+You point at a package **once**; after that you address **assemblies and units by
+name** — you never hand-parse YAML or wire up file paths.
+
+Opt-in: `pip install -e ".[storage]"` (adds a YAML parser) or bring your own with
+`load(path, parse=...)`. The `core`/`evals` layers stay dependency-free.
+
+---
+
+## Getting started
+
+A **package** is a `.prompt` folder holding **assemblies** (`*.prompt.yaml`) and
+**units** (files/folders):
+
+```text
+support.prompt/
+├── triage.prompt.yaml       # an assembly, named "triage"
+├── system/unit.yaml         # a unit, named "system"
+└── user_message.md          # a unit, named "user_message"
+```
+
+```python
+from peisinoe_tools.storage import load
+
+pkg = load("support.prompt")                 # point at the folder once
+prompt = pkg["triage"]                        # an Assembly, by name
+r = prompt.resolve({"tier": "pro", "question": "reset my password?"})
+r.materialize()                               # role-tagged Messages of typed Parts
+```
+
+`pkg[name]` → an `Assembly`; `pkg.unit(name)` → a `Unit`; `pkg.assemblies()` /
+`pkg.units()` list what's there.
+
+---
+
+## Units — three forms, one result
+
+A **unit** is a reusable piece of prompt content. It compiles to a
+`peisinoe_core.Unit`; how much file structure you use is up to the content:
+
+| Form | On disk | Use when |
+|---|---|---|
+| **Bare file** | `greeting.md` | plain text (± `{{placeholders}}`); the file *is* the unit |
+| **Folder + `index.md`** | `greeting/index.md` (+ `assets/`) | text with private assets, no branching |
+| **Folder + `unit.yaml`** | `greeting/unit.yaml` (+ content) | params, branching, holes, or composing other units |
+
+A Markdown file becomes one section whose parts follow document order; an
+`![alt](path)` embed becomes a `Blob` (bytes read from `path`). Optional YAML
+**front-matter** carries block metadata — `tags`, `raw` (skip `{{}}`), `name`:
+
+```markdown
+---
+tags: [safety]
+---
+Priority help for {{name}}.
+```
+
+### `unit.yaml`
+
+Two things: the unit's **signature** and its ordered **sections**.
+
+```yaml
+name: system                 # optional (default: folder name)
+params:                      # a mapping keyed by name
+  tier:
+    type: str
+    default: free            # defaults live at the unit level
+  screenshot:
+    type: blob
+    sensitive: true          # taint (never hashed)
+sections:                    # an ordered list (order is significant)
+  - name: base
+    include: base.md         # Text from a file (tags come from its front-matter)
+  - name: rules
+    type: Select             # branch on a param
+    on: tier
+    cases:
+      free: tiers/free.md
+      pro:  tiers/pro.md
+    default: free
+  - name: shot
+    input: screenshot        # a typed hole the caller fills
+  - name: disc
+    child:                   # compose another unit (by name)
+      unit: disclaimer
+      bind: { region: "{{region}}" }
+  - name: closing
+    text: "Ask if unclear."  # inline literal
+    tags: [closing]
+```
+
+Section kinds: `include` / `text` (+`raw`) / `blob` / `ref` / `input` for leaves;
+`type: Select` / `type: Arrange` for branches (a case value is a path — shorthand
+for `include` — or a nested section); `child` to embed another unit. Every section
+has a `name`.
+
+> Quote YAML's magic words when you mean the string: a `Select` case key
+> `"on"`/`"off"` (or `default: "off"`) — unquoted, YAML reads them as booleans.
+
+---
+
+## Assemblies — `<name>.prompt.yaml`
+
+An **assembly** is one deployable prompt (one model call): an ordered list of
+**named parts**, each wiring a unit and binding its params. The part `name` is the
+message role (`system` / `user` / `assistant`).
+
+```yaml
+name: triage
+parts:
+  - name: system
+    unit: system              # a unit in this package (or an import)
+    bind:
+      tier: "{{tier}}"        # {{…}} references the assembly's inputs
+      region: "{{region}}"
+  - name: user
+    unit: user_message
+    bind:
+      question: "{{question}}"
+```
+
+`load("support.prompt")["triage"]` returns this as a `peisinoe_core.Assembly`,
+ready to `.resolve(inputs).materialize()`.
+
+---
+
+## Packages and boundaries
+
+A `.prompt` folder is a **self-contained boundary**: its assemblies and units live
+together and its units are shared *within* it. Put **related** prompts (that share
+units) in one `.prompt` folder; put **unrelated** ones in **separate** `.prompt`
+folders under a workspace of your choosing.
+
+Discovery inside a package: `*.prompt.yaml` → assemblies; `.md` files and folders
+with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
+`index.yaml` are skipped.
+
+### Sharing across packages — pinned imports
+
+Reuse a unit from *another* package via `index.yaml`, pinned to its version:
+
+```yaml
+# support.prompt/index.yaml
+imports:
+  Disclaimer:
+    from: ../_lib.prompt         # another .prompt package
+    unit: disclaimer
+    version: "f3a9c1…"           # unit.full_version(); the loader asserts it matches
+```
+
+A `child:`/part that references `Disclaimer` then resolves to the imported unit. A
+mismatched pin or missing package/unit is an error.
+
+---
+
+## Reference
+
+- **Entry:** `load(path, *, parse=None) -> Package`; `pkg[name]` / `pkg.unit(name)`.
+- **Low-level:** `load_unit(path, *, parse=None) -> Unit` — a single unit from a
+  path (for tests and the trivial one-file case); prefer `load(...)`.
+- **Errors:** coded `peisinoe:E.Load.*` diagnostics (missing file, path escape,
+  unknown kind, duplicate/missing unit, import pin mismatch, …). Validation the core
+  owns (bind coverage, missing fingerprints, cycles) surfaces from the core.
+
+The on-disk format's full specification and design rationale live in the project's
+internal architecture notes.
