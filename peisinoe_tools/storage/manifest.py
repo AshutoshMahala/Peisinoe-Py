@@ -1,0 +1,288 @@
+"""Compile a ``unit.yaml`` manifest (L3) into a ``Unit``.
+
+Signature (``name``/``joiner``/``params``) + sections: leaf
+(``include``/``text``/``blob``/``ref``/``input``), branches (``type: Select``/
+``Arrange``), and ``child`` (resolved by name against a package via ``resolve_ref``).
+Section names are explicit and hashed (§14); ``include`` tags come from the *file's*
+front-matter, inline kinds carry their tags in yaml (§18.3).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from peisinoe_core import (
+    Arrange,
+    Blob,
+    Child,
+    Input,
+    Param,
+    Ref,
+    Section,
+    Select,
+    Static,
+    Text,
+    Unit,
+    Value,
+)
+
+from .coerce import as_str_list, coerce_default, require_str
+from .errors import ContentError, FileMissing, ManifestError, SectionKindError
+from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
+from .markdown import media_type_for, read_parts
+from .parse import Parser, resolve_parser
+from .paths import safe_join
+
+#: Resolve a unit *name* to a built ``Unit`` (a package supplies this for ``child:``).
+UnitResolver = Callable[[str], Unit]
+
+_TOP_KEYS = {"name", "joiner", "params", "sections"}
+_LEAF_KINDS = ("include", "text", "blob", "ref", "input")
+
+
+def load_manifest_unit(
+    folder: Path, parse: Parser | None, resolve_ref: UnitResolver | None = None
+) -> Unit:
+    """Load ``folder/unit.yaml`` into a ``Unit``. ``resolve_ref`` resolves ``child:``."""
+    manifest = folder / "unit.yaml"
+    data = resolve_parser(parse)(manifest.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ManifestError("unit.yaml must be a mapping", path=str(manifest))
+    unknown = set(map(str, data)) - _TOP_KEYS
+    if unknown:
+        raise ManifestError(f"unknown unit.yaml key(s): {sorted(unknown)}", path=str(manifest))
+    raw_name = data.get("name")
+    name = require_str(raw_name, "unit.yaml 'name'") if raw_name is not None else folder.name
+    raw_joiner = data.get("joiner")
+    joiner = require_str(raw_joiner, "unit.yaml 'joiner'") if raw_joiner is not None else "\n\n"
+    params = _build_params(data.get("params") or {})
+    sections = _build_sections(data.get("sections"), folder, parse, resolve_ref)
+    return Unit(name, params=params, sections=sections, joiner=joiner)
+
+
+def build_bind(spec: object, who: str) -> dict[str, Value]:
+    """A ``bind`` mapping (param → ``{{placeholder}}`` or literal scalar)."""
+    if not isinstance(spec, dict):
+        raise ManifestError(f"{who} 'bind' must be a mapping")
+    out: dict[str, Value] = {}
+    for raw_key, raw_val in spec.items():
+        key = require_str(raw_key, f"{who} bind key")
+        out[key] = require_str(raw_val, f"{who} bind {key!r}")
+    return out
+
+
+def _build_params(spec: object) -> tuple[Param, ...]:
+    if not isinstance(spec, dict):
+        raise ManifestError("unit.yaml 'params' must be a mapping")
+    out: list[Param] = []
+    for raw_name, raw_detail in spec.items():
+        pname = require_str(raw_name, "param name")
+        detail = raw_detail or {}
+        if not isinstance(detail, dict):
+            raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
+        type_name = require_str(detail.get("type", "str"), f"param {pname!r} 'type'")
+        default = detail.get("default")
+        if default is not None:
+            if type_name in ("blob", "ref"):
+                raise ManifestError(f"binary param {pname!r} may not have a default")
+            default = coerce_default(default, type_name, pname)
+        out.append(Param(pname, default=default, sensitive=bool(detail.get("sensitive", False))))
+    return tuple(out)
+
+
+def _build_sections(
+    spec: object, folder: Path, parse: Parser | None, resolve_ref: UnitResolver | None
+) -> tuple[Section, ...]:
+    if not isinstance(spec, list) or not spec:
+        raise ManifestError("unit.yaml 'sections' must be a non-empty list")
+    return tuple(_build_section(item, folder, parse, resolve_ref) for item in spec)
+
+
+def _build_section(
+    spec: object, folder: Path, parse: Parser | None, resolve_ref: UnitResolver | None
+) -> Section:
+    if not isinstance(spec, dict):
+        raise ManifestError("each section must be a mapping")
+    name = require_str(spec.get("name"), "section 'name'")
+    if not name:
+        raise ManifestError("section 'name' must be non-empty")
+    if "child" in spec:
+        return _child_section(name, spec, resolve_ref)
+    if "type" in spec:
+        return _branch_section(name, spec, folder, parse, resolve_ref)
+    kinds = [kind for kind in _LEAF_KINDS if kind in spec]
+    if len(kinds) != 1:
+        raise SectionKindError(
+            f"section {name!r} needs one of {list(_LEAF_KINDS)}, a 'type', or 'child'; "
+            f"found {kinds}"
+        )
+    kind = kinds[0]
+    if kind == "include":
+        return _include_section(name, spec, folder, parse)
+    tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
+    if kind == "text":
+        text = require_str(spec["text"], f"section {name!r} 'text'")
+        return Static(name, Text(text, raw=_raw_flag(spec, name)), tags=tags)
+    if kind == "blob":
+        return Static(name, _blob(spec["blob"], folder, name), tags=tags)
+    if kind == "ref":
+        return Static(name, _ref(spec["ref"], name), tags=tags)
+    return Static(name, Input(require_str(spec["input"], f"section {name!r} 'input'")), tags=tags)
+
+
+def _child_section(
+    name: str, spec: dict[object, object], resolve_ref: UnitResolver | None
+) -> Child:
+    if resolve_ref is None:
+        raise ManifestError(
+            f"section {name!r}: 'child' resolves unit refs by name, which needs a package "
+            f"context — use load(folder), not load_unit on a bare path"
+        )
+    cspec = spec["child"]
+    if not isinstance(cspec, dict):
+        raise ManifestError(f"section {name!r} 'child' must be a mapping")
+    uref = require_str(cspec.get("unit"), f"section {name!r} 'child.unit'")
+    tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
+    bind = build_bind(cspec.get("bind", {}), f"child {name!r}")
+    return Child(name, resolve_ref(uref), bind=bind, tags=tags)
+
+
+def _include_section(
+    name: str, spec: dict[object, object], folder: Path, parse: Parser | None
+) -> Static:
+    if "tags" in spec or "raw" in spec:
+        raise ManifestError(
+            f"include section {name!r}: tags/raw come from the file's front-matter, not yaml"
+        )
+    rel = require_str(spec["include"], f"section {name!r} 'include'")
+    return _include_file(name, rel, folder, parse)
+
+
+def _include_file(name: str, rel: str, folder: Path, parse: Parser | None) -> Static:
+    file = safe_join(folder, rel)
+    if not file.is_file():
+        raise FileMissing(f"included file not found: {rel!r}", path=rel)
+    front, body = split_front_matter(file.read_text(encoding="utf-8"))
+    fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
+    parts = read_parts(body, root=file.parent, raw_text=fm.raw)
+    return Static(name, *parts, tags=fm.tags)
+
+
+def _branch_section(
+    name: str, spec: dict[object, object], folder: Path, parse: Parser | None,
+    resolve_ref: UnitResolver | None,
+) -> Section:
+    """A ``type: Select`` / ``type: Arrange`` section."""
+    kind = require_str(spec.get("type"), f"section {name!r} 'type'")
+    if kind not in ("Select", "Arrange"):
+        raise SectionKindError(
+            f"section {name!r}: unknown type {kind!r} (expected Select or Arrange)"
+        )
+    tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
+    on = require_str(_on_field(spec), f"section {name!r} 'on'")
+    if kind == "Select":
+        cases = _build_cases(spec.get("cases"), folder, parse, resolve_ref, name, "cases")
+        raw_default = spec.get("default")
+        default = (
+            require_str(raw_default, f"section {name!r} 'default'")
+            if raw_default is not None
+            else None
+        )
+        return Select(name, on=on, cases=cases, default=default, tags=tags)
+    items = _build_cases(spec.get("items"), folder, parse, resolve_ref, name, "items")
+    return Arrange(name, on=on, items=items, tags=tags)
+
+
+def _on_field(spec: dict[object, object]) -> object:
+    """The ``on`` discriminator's value.
+
+    PyYAML (YAML 1.1) parses the bare *key* ``on`` as the boolean ``True`` — so
+    ``on: tier`` arrives as ``{True: "tier"}``. Accept that, so the field need not be
+    quoted. The *value* ("tier") is identical either way, so identity stays
+    parser-independent (§18.8).
+    """
+    if "on" in spec:
+        return spec["on"]
+    if True in spec:
+        return spec[True]
+    return None
+
+
+def _build_cases(
+    spec: object, folder: Path, parse: Parser | None, resolve_ref: UnitResolver | None,
+    section: str, what: str,
+) -> dict[str, Section]:
+    if not isinstance(spec, dict) or not spec:
+        raise ManifestError(f"section {section!r} {what!r} must be a non-empty mapping")
+    out: dict[str, Section] = {}
+    for raw_key, value in spec.items():
+        key = _coerce_key(raw_key, section)
+        out[key] = _build_case(key, value, folder, parse, resolve_ref)
+    return out
+
+
+def _build_case(
+    key: str, value: object, folder: Path, parse: Parser | None, resolve_ref: UnitResolver | None
+) -> Section:
+    """A case/item value: a path string (→ include) or a nested section mapping."""
+    if isinstance(value, str):
+        return _include_file(key, value, folder, parse)  # shorthand: name = the case key
+    if isinstance(value, dict):
+        nested = dict(value)
+        nested.setdefault("name", key)  # case key is the default section name (§18.4)
+        return _build_section(nested, folder, parse, resolve_ref)
+    raise ManifestError(f"case {key!r} must be a path string or a section mapping")
+
+
+def _coerce_key(raw: object, section: str) -> str:
+    """Coerce a case/item key to str; reject the Norway bool trap (quote 'on'/'off')."""
+    if isinstance(raw, bool):
+        raise ManifestError(
+            f"section {section!r} case key is a bool ({raw!r}); quote it "
+            f'(e.g. "on"/"off") — the Norway problem'
+        )
+    if isinstance(raw, str | int):
+        return str(raw)
+    raise ManifestError(f"section {section!r} case key must be a string, got {type(raw).__name__}")
+
+
+def _blob(spec: object, folder: Path, name: str) -> Blob:
+    if not isinstance(spec, dict):
+        raise ContentError(f"section {name!r} 'blob' must be a mapping")
+    rel = spec.get("file")
+    if not isinstance(rel, str):
+        raise ContentError(f"section {name!r} 'blob.file' must be a string")
+    file = safe_join(folder, rel)
+    if not file.is_file():
+        raise FileMissing(f"blob file not found: {rel!r}", path=rel)
+    media = spec.get("media_type")
+    if media is None:
+        resolved = media_type_for(file.suffix)
+    elif isinstance(media, str):
+        resolved = media
+    else:
+        raise ContentError(f"section {name!r} 'blob.media_type' must be a string")
+    return Blob(resolved, file.read_bytes())
+
+
+def _ref(spec: object, name: str) -> Ref:
+    if not isinstance(spec, dict):
+        raise ContentError(f"section {name!r} 'ref' must be a mapping")
+    media = spec.get("media_type")
+    uri = spec.get("uri")
+    fingerprint = spec.get("fingerprint")
+    if not isinstance(media, str):
+        raise ContentError(f"section {name!r} 'ref.media_type' must be a string")
+    if not isinstance(uri, str):
+        raise ContentError(f"section {name!r} 'ref.uri' must be a string")
+    if fingerprint is not None and not isinstance(fingerprint, str):
+        raise ContentError(f"section {name!r} 'ref.fingerprint' must be a string")
+    return Ref(media, uri, fingerprint)
+
+
+def _raw_flag(spec: dict[object, object], name: str) -> bool:
+    value = spec.get("raw", False)
+    if isinstance(value, bool):
+        return value
+    raise ManifestError(f"section {name!r} 'raw' must be true/false")

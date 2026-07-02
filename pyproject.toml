@@ -32,6 +32,10 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.10",
 ]
+# Opt-in loader extra: the default BYO YAML parser. Core/evals never depend on it.
+storage = [
+    "pyyaml>=6.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["peisinoe_core", "peisinoe_tools"]

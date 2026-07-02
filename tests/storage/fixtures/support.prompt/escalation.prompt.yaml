@@ -1,0 +1,11 @@
+name: escalation
+parts:
+  - name: system
+    unit: system
+    bind:
+      tier: "pro"
+      region: "{{region}}"
+  - name: user
+    unit: user
+    bind:
+      question: "{{question}}"

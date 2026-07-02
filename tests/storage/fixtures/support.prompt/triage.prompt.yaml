@@ -1,0 +1,11 @@
+name: triage
+parts:
+  - name: system
+    unit: system
+    bind:
+      tier: "{{tier}}"
+      region: "{{region}}"
+  - name: user
+    unit: user
+    bind:
+      question: "{{question}}"

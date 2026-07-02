@@ -1,0 +1,128 @@
+"""Storage-loader diagnostics — WDP errors under Component ``Load``.
+
+Reuses the core's ``WDPCode`` / ``Severity`` / ``Diagnostic`` (the generic
+diagnostic foundation); the loader owns its Component/Primary *vocabulary* as
+plain strings, so the core stays unaware of the tools layer. Codes follow
+``architecture/StorageLoaderPlan.md`` §5.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import ClassVar
+
+from peisinoe_core import Diagnostic, Sequence, Severity, WDPCode
+
+_COMPONENT = "Load"
+
+
+class StorageError(Exception):
+    """Base for storage-loader errors; embeds a WDP ``E.Load.*`` diagnostic."""
+
+    primary: ClassVar[str] = ""
+    sequence: ClassVar[Sequence | int] = Sequence.INVALID
+    _summary: ClassVar[str] = ""
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        path: str | None = None,
+        fields: Mapping[str, object] | None = None,
+    ) -> None:
+        body = message or self._summary
+        if self.primary:
+            code = WDPCode.of(Severity.ERROR, _COMPONENT, self.primary, self.sequence)
+            self.diagnostic: Diagnostic | None = Diagnostic(code, body, path, dict(fields or {}))
+            super().__init__(str(self.diagnostic))
+        else:  # abstract base raised directly — format defensively, no code
+            self.diagnostic = None
+            super().__init__(body)
+
+
+class ParserUnavailable(StorageError):
+    """``E.Load.Manifest.UNAVAILABLE`` — no parser and PyYAML is not installed."""
+
+    primary = "Manifest"
+    sequence = Sequence.UNAVAILABLE
+    _summary = "no YAML parser: install the [storage] extra (pyyaml) or pass parse=..."
+
+
+class PathEscape(StorageError):
+    """``E.Load.Path.DENIED`` — a path escapes the unit-bundle root."""
+
+    primary = "Path"
+    sequence = Sequence.DENIED
+    _summary = "a path escapes the bundle root"
+
+
+class FileMissing(StorageError):
+    """``E.Load.File.MISSING`` — a referenced content file is absent."""
+
+    primary = "File"
+    sequence = Sequence.MISSING
+    _summary = "a referenced content file is absent"
+
+
+class FrontMatterError(StorageError):
+    """``E.Load.Manifest.INVALID`` — a malformed front-matter block."""
+
+    primary = "Manifest"
+    sequence = Sequence.INVALID
+    _summary = "malformed front-matter"
+
+
+class BundleNotFound(StorageError):
+    """``E.Load.Bundle.NOT_FOUND`` — a folder is not a unit (no unit.yaml/index.md)."""
+
+    primary = "Bundle"
+    sequence = Sequence.NOT_FOUND
+    _summary = "folder is not a unit (needs unit.yaml or index.md)"
+
+
+class ManifestError(StorageError):
+    """``E.Load.Manifest.INVALID`` — a malformed ``unit.yaml`` (shape / params)."""
+
+    primary = "Manifest"
+    sequence = Sequence.INVALID
+    _summary = "malformed unit.yaml"
+
+
+class SectionKindError(StorageError):
+    """``E.Load.Kind.INVALID`` — an unknown or not-yet-supported section kind."""
+
+    primary = "Kind"
+    sequence = Sequence.INVALID
+    _summary = "unknown section kind"
+
+
+class ContentError(StorageError):
+    """``E.Load.Content.INVALID`` — a malformed ``blob``/``ref`` spec."""
+
+    primary = "Content"
+    sequence = Sequence.INVALID
+    _summary = "malformed content section"
+
+
+class UnitNotFound(StorageError):
+    """``E.Load.Unit.NOT_FOUND`` — a ``child:``/part references a missing unit."""
+
+    primary = "Unit"
+    sequence = Sequence.NOT_FOUND
+    _summary = "referenced unit not found in the package"
+
+
+class DuplicateUnit(StorageError):
+    """``E.Load.Unit.DUPLICATE`` — two units share a name in one package."""
+
+    primary = "Unit"
+    sequence = Sequence.DUPLICATE
+    _summary = "two units share a name in the package"
+
+
+class CircularReference(StorageError):
+    """``E.Load.Unit.031`` — a unit transitively references itself (via ``child:``)."""
+
+    primary = "Unit"
+    sequence = 31  # project-specific CYCLE (mirrors the core's E.Build.Unit.031)
+    _summary = "circular unit reference"

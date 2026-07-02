@@ -1,0 +1,13 @@
+name: system
+params:
+  tier:
+    default: free
+  region:
+sections:
+  - name: intro
+    text: "You are support for the {{tier}} tier."
+  - name: disc
+    child:
+      unit: disclaimer
+      bind:
+        region: "{{region}}"

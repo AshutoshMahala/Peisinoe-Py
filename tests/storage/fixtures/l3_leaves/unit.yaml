@@ -1,0 +1,25 @@
+name: sample
+params:
+  tier:
+    type: str
+    default: free
+  photo:
+    type: blob
+    sensitive: true
+sections:
+  - name: base
+    include: base.md
+  - name: closing
+    text: "If unclear, ask."
+    tags: [closing]
+  - name: logo
+    blob:
+      media_type: image/png
+      file: logo.png
+  - name: policy
+    ref:
+      media_type: application/pdf
+      uri: "s3://acme/policy.pdf"
+      fingerprint: "9f2c8e"
+  - name: shot
+    input: photo

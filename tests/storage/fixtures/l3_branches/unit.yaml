@@ -1,0 +1,30 @@
+name: branchy
+params:
+  tier:
+    default: free
+  karma:
+    default: "off"
+  experiment:
+    default: a
+sections:
+  - name: rules
+    type: Select
+    on: tier
+    cases:
+      free: tiers/free.md
+      pro: tiers/pro.md
+      team: tiers/team.md
+    default: free
+  - name: karma
+    type: Select
+    on: karma
+    cases:
+      "on":
+        type: Select
+        on: experiment
+        cases:
+          a: karma/on_a.md
+          b: karma/on_b.md
+        default: a
+      "off": karma/off.md
+    default: "off"

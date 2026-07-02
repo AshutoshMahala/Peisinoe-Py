@@ -1,0 +1,76 @@
+"""Compile a unit-bundle into a ``peisinoe_core.Unit``.
+
+Three surface forms, one normal form (§15.2):
+
+- **L1** — a bare ``.md`` file *is* a unit (name = file stem);
+- **L2** — a folder whose body is ``index.md`` (name = folder name), for
+  encapsulating an ``.md`` with its private ``assets/``;
+- **L3** — a folder with ``unit.yaml`` (rung 5).
+
+Precedence for a folder: ``unit.yaml`` > ``index.md`` > error. A content file
+compiles to one ``Static`` of its parts (text + ``![](…)`` embeds); optional YAML
+**front-matter** carries block metadata (``name``/``tags``/``raw``, §18.5). The
+single section's name is the unit name (§18.6).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from peisinoe_core import Content, Static, Text, Unit
+from peisinoe_core.templating import extract_placeholders
+
+from .errors import BundleNotFound, FileMissing
+from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
+from .manifest import UnitResolver, load_manifest_unit
+from .markdown import read_parts
+from .parse import Parser
+
+
+def load_unit(
+    path: str | Path, *, parse: Parser | None = None, resolve_ref: UnitResolver | None = None
+) -> Unit:
+    """Load the unit-bundle at ``path`` into a ``Unit`` — **low-level primitive**.
+
+    The intended entry point is ``load(folder)`` (rung 7), which resolves
+    *assemblies and units by name* so callers never touch files directly (§19).
+    ``load_unit`` loads a single unit *from a path*, for the loader's own tests and
+    the trivial one-file case. ``parse`` is the bring-your-own parser, used only for
+    a file that actually has front-matter (a plain ``.md`` stays parser-free).
+    ``resolve_ref`` (supplied by a package) resolves ``child:`` unit references.
+    """
+    p = Path(path)
+    if p.is_file():
+        return _load_content_file(p, p.stem, parse)
+    if p.is_dir():
+        return _load_folder(p, parse, resolve_ref)
+    raise FileMissing(f"path not found: {p}", path=str(p))
+
+
+def _load_folder(p: Path, parse: Parser | None, resolve_ref: UnitResolver | None) -> Unit:
+    """A folder unit: ``unit.yaml`` > ``index.md`` > error (§15.2 precedence)."""
+    if (p / "unit.yaml").is_file():
+        return load_manifest_unit(p, parse, resolve_ref)
+    if (p / "index.md").is_file():
+        return _load_content_file(p / "index.md", p.name, parse)
+    raise BundleNotFound(f"{p.name!r} is not a unit (no unit.yaml or index.md)", path=str(p))
+
+
+def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> Unit:
+    """Compile one content file (L1 bare ``.md`` or L2 ``index.md``) into a ``Unit``."""
+    front, body = split_front_matter(file.read_text(encoding="utf-8"))
+    fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
+    parts = read_parts(body, root=file.parent, raw_text=fm.raw)
+    name = fm.name or default_name
+    section = Static(name, *parts, tags=fm.tags)
+    return Unit(name, params=_inferred_params(parts), sections=(section,))
+
+
+def _inferred_params(parts: tuple[Content, ...]) -> tuple[str, ...]:
+    """Required params from ``{{placeholders}}`` in non-raw ``Text``, first-seen order."""
+    seen: dict[str, None] = {}
+    for part in parts:
+        if isinstance(part, Text) and not part.raw:
+            for name in extract_placeholders(part.text):
+                seen.setdefault(name, None)
+    return tuple(seen)
