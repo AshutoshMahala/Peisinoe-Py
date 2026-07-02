@@ -24,6 +24,14 @@ class ResolveBegan:
 
 @dataclass(frozen=True)
 class BranchSelected:
+    """A Select/Arrange picked a branch.
+
+    ``case_key`` names the matched *case* (template content, not the input
+    value) — but branching on a sensitive param necessarily discloses which
+    case its value matched. Don't branch on secrets you can't afford to
+    reveal at case-key granularity.
+    """
+
     section_path: str
     on: str
     case_key: str

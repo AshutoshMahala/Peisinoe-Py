@@ -66,3 +66,30 @@ def test_float_rejected() -> None:
 def test_non_str_keys_rejected() -> None:
     with pytest.raises(TypeError):
         canonical_encode({1: "a"})
+
+
+def test_bytes_like_rejected() -> None:
+    # bytes-like values must be rejected, not silently encoded as int lists
+    with pytest.raises(TypeError):
+        canonical_encode(b"ab")
+    with pytest.raises(TypeError):
+        canonical_encode(bytearray(b"ab"))
+    with pytest.raises(TypeError):
+        canonical_encode(memoryview(b"ab"))
+
+
+def test_nfc_colliding_keys_rejected() -> None:
+    # Two distinct keys that NFC-normalize to the same bytes would make the
+    # encoding insertion-order-dependent — the opposite of canonical.
+    composed = "\u00e9"  # é as one code point
+    decomposed = "e\u0301"  # e + combining acute
+    assert composed != decomposed
+    with pytest.raises(TypeError):
+        canonical_encode({composed: 1, decomposed: 2})
+
+
+def test_non_bmp_keys_sort_by_utf8_bytes() -> None:
+    # U+FFFF (ef bf bf) sorts before U+1F600 (f0 9f 98 80) in UTF-8 byte
+    # order; ports sorting by UTF-16 code units would get this backwards.
+    enc = canonical_encode({"\U0001f600": 1, "￿": 2})
+    assert enc == b"ds3:" + "￿".encode() + b"i2es4:" + "\U0001f600".encode() + b"i1ee"

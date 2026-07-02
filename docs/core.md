@@ -109,6 +109,13 @@ through binding and into the materialized text. Materialized parts then expose
 and `get_safe(redactor)` (masked, for logs/displays). Sensitivity is metadata —
 it is **never hashed**, so it never changes a prompt's identity.
 
+Two boundaries to know: a serialized `ResolvedPrompt` (`to_dict()`) contains
+the real values (a backend must be able to materialize it) — treat the
+artifact with the same confidentiality as the values in it. And branching on
+a sensitive param discloses which case its value matched (in `selections`,
+`meta`, and observer events) — don't `Select` on secrets you can't reveal at
+case-key granularity.
+
 ### Materialization — when bytes are touched
 
 `materialize()` is the only stage that may load bytes. Its `policy` controls

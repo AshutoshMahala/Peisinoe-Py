@@ -52,3 +52,37 @@ def test_bind_coverage_is_delegated_to_core(tmp_path: Path) -> None:
     (pkg / "a.prompt.yaml").write_text("parts:\n  - name: system\n    unit: u\n    bind: {}\n")
     with pytest.raises(PeisinoeError):
         load(pkg)["a"]
+
+
+def test_malformed_yaml_is_a_coded_manifest_error(tmp_path: Path) -> None:
+    # A raw yaml.ParserError names neither the file nor an E.Load.* code.
+    pytest.importorskip("yaml")
+    from peisinoe_tools.storage import load
+
+    pkg = tmp_path / "d.prompt"
+    pkg.mkdir()
+    (pkg / "a.prompt.yaml").write_text("{invalid yaml\n")
+    with pytest.raises(E.ManifestError) as exc:
+        load(pkg)["a"]
+    assert "a.prompt.yaml" in str(exc.value)
+
+
+def test_malformed_unit_yaml_is_a_coded_manifest_error(tmp_path: Path) -> None:
+    pytest.importorskip("yaml")
+    from peisinoe_tools.storage import load_unit
+
+    unit = tmp_path / "u"
+    unit.mkdir()
+    (unit / "unit.yaml").write_text("sections: [::\n")
+    with pytest.raises(E.ManifestError) as exc:
+        load_unit(unit)
+    assert "unit.yaml" in str(exc.value)
+
+
+def test_malformed_front_matter_yaml_is_a_coded_error(tmp_path: Path) -> None:
+    pytest.importorskip("yaml")
+    from peisinoe_tools.storage import load_unit
+
+    (tmp_path / "u.md").write_text("---\n{bad: [\n---\nHi.")
+    with pytest.raises(E.FrontMatterError):
+        load_unit(tmp_path / "u.md")

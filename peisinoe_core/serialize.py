@@ -8,6 +8,12 @@ hashes, and materialize it without implementing build or resolve.
 
 The round-trip guarantee (a tested property): ``from_dict(to_dict(x))``
 has identical hashes and equivalent structure.
+
+**Confidentiality**: a serialized ``ResolvedPrompt`` contains the real input
+values — including ones passed via ``sensitive(...)`` — in ``"inputs"`` and in
+segment text (a backend must be able to materialize it). Sensitivity taint is
+preserved per segment, but the artifact itself must be handled with the same
+confidentiality as the values inside it; it is not a safe thing to log.
 """
 
 from __future__ import annotations

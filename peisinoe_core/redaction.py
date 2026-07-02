@@ -76,6 +76,12 @@ def opaque_id(ctx: RedactionContext) -> str:
     across a log without revealing the value. Built from the same canonical
     encoding + hash as every other identity in the core, so it is
     deterministic and cross-language stable.
+
+    The token is an unsalted hash: anyone holding a candidate value can
+    compute its token and confirm a match. For low-entropy values (emails,
+    regions, account tiers) that makes the mask reversible by enumeration —
+    use the default ``[REDACTED]`` mask, or a keyed redactor, when the value
+    space is guessable.
     """
     digest = node_hash("redact", canonical_encode(value_canonical(ctx.value)))
     return f"<redacted:{digest[:8]}>"

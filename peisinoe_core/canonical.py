@@ -25,6 +25,7 @@ never alias, ``float`` because it has no canonical decimal form.
 
 from __future__ import annotations
 
+import itertools
 import unicodedata
 from collections.abc import Mapping, Sequence
 
@@ -60,13 +61,18 @@ def _encode(value: object, out: list[bytes]) -> None:
             _encode(key, key_buf)
             items.append((b"".join(key_buf), val))
         items.sort(key=lambda kv: kv[0])  # bytewise sort by encoded key
+        # Two distinct keys may NFC-normalize to the same encoded bytes; the
+        # result would be insertion-order-dependent — the opposite of canonical.
+        for prev, cur in itertools.pairwise(items):
+            if prev[0] == cur[0]:
+                raise TypeError(f"canonical map keys collide after NFC normalization: {cur[0]!r}")
         out.append(b"d")
         for enc_key, val in items:
             out.append(enc_key)
             _encode(val, out)
         out.append(b"e")
-    elif isinstance(value, (str, bytes)):  # pragma: no cover - str handled above
-        raise TypeError("bytes is not a canonical value")
+    elif isinstance(value, (bytes, bytearray, memoryview)):
+        raise TypeError("bytes-like values are not canonical (wrap bytes in a Blob)")
     elif isinstance(value, Sequence):
         out.append(b"l")
         for item in value:

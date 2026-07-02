@@ -138,6 +138,12 @@ class DuplicateSection(BuildError):
     _summary = "two sections in a unit share a name"
 
 
+class DuplicateParam(BuildError):
+    primary = Primary.INPUT
+    sequence = Sequence.DUPLICATE
+    _summary = "two params in a unit share a name"
+
+
 class UndeclaredPlaceholder(BuildError):
     primary = Primary.PLACEHOLDER
     sequence = Sequence.NOT_FOUND

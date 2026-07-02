@@ -31,7 +31,7 @@ from .coerce import as_str_list, coerce_default, require_str
 from .errors import ContentError, FileMissing, ManifestError, SectionKindError
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .markdown import media_type_for, read_parts
-from .parse import Parser, resolve_parser
+from .parse import Parser, parse_file
 from .paths import safe_join
 
 #: Resolve a unit *name* to a built ``Unit`` (a package supplies this for ``child:``).
@@ -46,7 +46,7 @@ def load_manifest_unit(
 ) -> Unit:
     """Load ``folder/unit.yaml`` into a ``Unit``. ``resolve_ref`` resolves ``child:``."""
     manifest = folder / "unit.yaml"
-    data = resolve_parser(parse)(manifest.read_text(encoding="utf-8"))
+    data = parse_file(parse, manifest)
     if not isinstance(data, dict):
         raise ManifestError("unit.yaml must be a mapping", path=str(manifest))
     unknown = set(map(str, data)) - _TOP_KEYS

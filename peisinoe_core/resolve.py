@@ -487,7 +487,10 @@ def _emit_resolved(observer: Observer | None, rp: ResolvedPrompt) -> None:
 
 
 class ResolvedPrompt:
-    """A frozen, resolved prompt: messages of resolved nodes, plus identity.
+    """A resolved prompt: messages of resolved nodes, plus identity.
+
+    Treat it as immutable — the identity hashes are cached on first access,
+    so nothing here is meant to be reassigned after construction.
 
     ``materialize()`` (loading + rendering) lives in
     :mod:`peisinoe_core.materialize`; ``to_dict``/``from_dict`` in
@@ -551,6 +554,11 @@ class ResolvedPrompt:
         return materialize_text(self)
 
     def to_dict(self) -> dict[str, object]:
+        """The compiled artifact, as plain dicts (see :mod:`peisinoe_core.serialize`).
+
+        Contains the real input values — including ``sensitive(...)`` ones —
+        so treat the result with the same confidentiality as the values in it.
+        """
         from .serialize import resolved_to_dict
 
         return resolved_to_dict(self)

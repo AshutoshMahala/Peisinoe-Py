@@ -33,6 +33,7 @@ def split_front_matter(raw: str) -> tuple[str | None, str]:
     A file whose first non-empty line is ``---`` is treated as having front-matter
     (Jekyll/Hugo convention); an opened-but-never-closed block is an error.
     """
+    raw = raw.lstrip("﻿")  # a UTF-8 BOM is an encoding artifact, never content
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
@@ -45,7 +46,13 @@ def split_front_matter(raw: str) -> tuple[str | None, str]:
 
 def parse_front_matter(front: str, parse: Parser | None) -> FrontMatter:
     """Parse and validate a front-matter block into a :class:`FrontMatter`."""
-    data = resolve_parser(parse)(front)
+    parser = resolve_parser(parse)
+    try:
+        data = parser(front)
+    except FrontMatterError:
+        raise
+    except Exception as exc:  # a parser exception is a diagnostic, not a crash
+        raise FrontMatterError(f"could not parse front-matter: {exc}") from exc
     if data is None:  # empty block
         return FrontMatter()
     if not isinstance(data, dict):

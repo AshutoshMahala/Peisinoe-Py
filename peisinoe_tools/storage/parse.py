@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import cast
 
-from .errors import ParserUnavailable
+from .errors import ManifestError, ParserUnavailable, StorageError
 
 #: A manifest parser: source text → dicts / lists / scalars.
 Parser = Callable[[str], object]
@@ -27,3 +28,19 @@ def resolve_parser(parse: Parser | None) -> Parser:
     except ImportError as exc:
         raise ParserUnavailable() from exc
     return cast(Parser, yaml.safe_load)
+
+
+def parse_file(parse: Parser | None, path: Path) -> object:
+    """Read and parse ``path``, wrapping any parser exception with the file's path.
+
+    A raw ``yaml.ParserError`` names neither the file nor a ``E.Load.*`` code;
+    this keeps malformed manifests inside the coded-diagnostic contract.
+    """
+    parser = resolve_parser(parse)
+    text = path.read_text(encoding="utf-8")
+    try:
+        return parser(text)
+    except StorageError:
+        raise
+    except Exception as exc:
+        raise ManifestError(f"could not parse {path.name}: {exc}", path=str(path)) from exc

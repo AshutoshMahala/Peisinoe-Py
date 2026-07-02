@@ -25,7 +25,7 @@ from .errors import (
     UnitNotFound,
 )
 from .manifest import build_bind
-from .parse import Parser, resolve_parser
+from .parse import Parser, parse_file
 from .unit_loader import load_unit
 
 _ASSEMBLY_SUFFIX = ".prompt.yaml"
@@ -94,7 +94,7 @@ class Package:
         index = self._folder / "index.yaml"
         if not index.is_file():
             return
-        data = resolve_parser(self._parse)(index.read_text(encoding="utf-8"))
+        data = parse_file(self._parse, index)
         if not isinstance(data, dict):
             raise ManifestError("index.yaml must be a mapping", path=str(index))
         unknown = set(map(str, data)) - _INDEX_KEYS
@@ -183,7 +183,7 @@ class Package:
         return built
 
     def _build_assembly(self, key: str, path: Path) -> Assembly:
-        data = resolve_parser(self._parse)(path.read_text(encoding="utf-8"))
+        data = parse_file(self._parse, path)
         if not isinstance(data, dict):
             raise ManifestError(f"{path.name} must be a mapping", path=str(path))
         unknown = set(map(str, data)) - _ASSEMBLY_KEYS

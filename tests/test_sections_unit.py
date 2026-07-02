@@ -128,3 +128,32 @@ def test_assembly_basics() -> None:
         Assembly("empty", messages=())
     with pytest.raises(ValueError):
         MessageSpec("robot", sys_u, bind={"name": "x"})  # bad role
+
+
+def test_section_maps_are_read_only() -> None:
+    # cases/items/bind are frozen: mutating after .sha is cached would
+    # silently detach the identity from the content.
+    from peisinoe_core.sections import Arrange
+
+    sel = Select("r", on="t", cases={"free": Static("f", "x")}, default="free")
+    arr = Arrange("a", on="t", items={"one": Static("o", "x")})
+    child = Child("c", Unit("u", params=("who",), sections=(Static("s", "{{who}}"),)),
+                  bind={"who": "x"})
+    spec = MessageSpec("system", Unit("m", sections=(Static("s", "hi"),)))
+    for mapping, key in (
+        (sel.cases, "pro"),
+        (arr.items, "two"),
+        (child.bind, "who"),
+        (spec.bind, "who"),
+    ):
+        with pytest.raises(TypeError):
+            mapping[key] = Static("n", "y")  # type: ignore[index]
+
+
+def test_duplicate_param_is_a_coded_error() -> None:
+    from peisinoe_core.errors import DuplicateParam
+
+    with pytest.raises(DuplicateParam) as exc:
+        Unit("u", params=("a", "a"))
+    assert exc.value.diagnostic is not None
+    assert str(exc.value.diagnostic.code).startswith("peisinoe:E.Build.Input.")

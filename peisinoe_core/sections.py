@@ -11,9 +11,10 @@ children replaced by *their* shas.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .content import Content, Scalar, Text, Value, value_canonical
@@ -37,11 +38,11 @@ def _default_canonical(default: Scalar | None) -> object:
     return None if default is None else value_canonical(default)
 
 
-def _bind_canonical(bind: dict[str, Value]) -> list[list[object]]:
+def _bind_canonical(bind: Mapping[str, Value]) -> list[list[object]]:
     return sorted(([k, value_canonical(v)] for k, v in bind.items()), key=lambda kv: str(kv[0]))
 
 
-def validate_bind_coverage(unit: Unit, bind: dict[str, Value], who: str) -> None:
+def validate_bind_coverage(unit: Unit, bind: Mapping[str, Value], who: str) -> None:
     """Check a bind covers exactly the bindable params of ``unit``.
 
     Required (no-default) params must all be bound; no key may name a param
@@ -119,7 +120,9 @@ class Select:
             )
         self.name = name
         self.on = on
-        self.cases: dict[str, Section] = dict(cases)
+        # A read-only view: mutating cases after .sha is cached would silently
+        # detach the identity from the content.
+        self.cases: Mapping[str, Section] = MappingProxyType(dict(cases))
         self.default = default
         self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
 
@@ -153,7 +156,7 @@ class Child:
             raise ValueError("Child section name must be non-empty")
         self.name = name
         self.unit = unit
-        self.bind: dict[str, Value] = dict(bind or {})
+        self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
         self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
         validate_bind_coverage(unit, self.bind, who=f"Child {name!r}")
 
@@ -186,7 +189,7 @@ class Arrange:
             raise ValueError(f"Arrange section {name!r} must have at least one item")
         self.name = name
         self.on = on
-        self.items: dict[str, Section] = dict(items)
+        self.items: Mapping[str, Section] = MappingProxyType(dict(items))
         self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
 
     @cached_property

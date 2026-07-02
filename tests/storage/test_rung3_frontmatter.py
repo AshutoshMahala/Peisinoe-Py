@@ -80,3 +80,18 @@ def test_bad_raw_type_errors(tmp_path: Path) -> None:
     (tmp_path / "u.md").write_text('---\nraw: "yes please"\n---\nHi.')
     with pytest.raises(FrontMatterError):
         load_unit(tmp_path / "u.md")
+
+
+def test_bom_does_not_hide_front_matter(tmp_path: Path) -> None:
+    # A UTF-8 BOM (common from Windows editors) must not silently disable
+    # front-matter — losing `tags` would silently change eval targeting.
+    (tmp_path / "u.md").write_text('﻿---\ntags: [safety]\n---\nHi.', encoding="utf-8")
+    loaded = load_unit(tmp_path / "u.md")
+    assert loaded.sections[0].tags == ("safety",)
+
+
+def test_bom_is_stripped_from_bodies_without_front_matter(tmp_path: Path) -> None:
+    # The BOM is an encoding artifact; it must not leak into content (or hashes).
+    (tmp_path / "u.md").write_text("﻿Hi.", encoding="utf-8")
+    loaded = load_unit(tmp_path / "u.md")
+    assert loaded.resolve({}).materialize_text() == "Hi."

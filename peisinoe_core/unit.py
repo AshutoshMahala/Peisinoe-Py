@@ -12,11 +12,13 @@ import itertools
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from .content import Input, Text, Value
 from .errors import (
     BuildValidationError,
+    DuplicateParam,
     DuplicateSection,
     PeisinoeError,
     UndeclaredPlaceholder,
@@ -117,7 +119,7 @@ class Unit:
         seen_params: set[str] = set()
         for p in norm:
             if p.name in seen_params:
-                raise ValueError(f"duplicate param {p.name!r} in unit {name!r}")
+                raise DuplicateParam(f"duplicate param {p.name!r} in unit {name!r}")
             seen_params.add(p.name)
         self.name = name
         self.params: tuple[Param, ...] = tuple(norm)
@@ -236,7 +238,7 @@ class MessageSpec:
             raise ValueError(f"role must be one of {_ROLES}, got {role!r}")
         self.role: Role = role
         self.unit = unit
-        self.bind: dict[str, Value] = dict(bind or {})
+        self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
         validate_bind_coverage(unit, self.bind, who=f"MessageSpec[{role}]")
 
     @cached_property
