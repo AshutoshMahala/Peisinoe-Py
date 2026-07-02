@@ -9,7 +9,7 @@ hash that is stable across processes and languages. Because the prompt's
 measure which parts your tests actually exercise.
 
 It **produces prompts and scores their outputs.** The core never calls a model;
-the eval layer calls a **bring-your-own** `Model` you pass in and scores what it
+the eval layer calls a bring-your-own `Model` you pass in and scores what it
 returns. What Peisinoe itself never does: ship a provider adapter, route, stream,
 or add a network dependency. That restraint is the point — a prompt with a real
 *identity* can be attributed, cached, diffed, covered, and compared. Zero runtime
@@ -106,6 +106,9 @@ it returns.
 
 ## Documentation
 
+- **[Tutorial](docs/tutorial.md)** — the whole loop end to end in ~15 minutes:
+  build a branching prompt, see its identity, author it on disk, target evals,
+  and find the branch you missed.
 - **[Core](docs/core.md)** — composition and the identity model (typed parts,
   `structure_hash` / `instance_hash`, branching, redaction).
 - **[Storage](docs/storage.md)** — author prompts as `.prompt` folders and load
@@ -115,6 +118,9 @@ it returns.
   (`core/`, `evals/`) and real-model integrations (`integrations/`).
 
 ## Install (development)
+
+Requires Python 3.11+. MIT-licensed ([LICENSE](LICENSE)). Not yet on PyPI —
+install from a checkout:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate

@@ -1,7 +1,10 @@
 # Documentation
 
-New here? The project **[README](../README.md)** is the overview. Then dive in:
+New here? The project **[README](../README.md)** is the overview, and the
+**[tutorial](tutorial.md)** walks the whole loop end to end. Then dive in:
 
+- **[Tutorial](tutorial.md)** — build a branching prompt, see its identity,
+  author it on disk, target evals, and find the branch you missed (~15 min).
 - **[Core](core.md)** — deterministic, content-addressed prompt composition:
   typed parts, the two identities, branching (`Select`/`Arrange`/`Child`),
   redaction.
@@ -12,8 +15,9 @@ New here? The project **[README](../README.md)** is the overview. Then dive in:
 - **[Examples](../examples/)** — runnable scripts: zero-setup library demos
   (`core/`, `evals/`) and real-model integrations (`integrations/`).
 
-Each page is organized in [Diátaxis](https://diataxis.fr) sections — a short
-*Getting started*, *Concepts*, task-oriented *How-to*, and a light *Reference*
-pointer. Per-symbol API reference is intended to be auto-generated from
-docstrings; design rationale and decision history live in the project's internal
+The docs follow [Diátaxis](https://diataxis.fr): the tutorial is the
+learning-oriented path, and each topic page is organized as a short *Getting
+started*, *Concepts*, task-oriented *How-to*, and a light *Reference* pointer.
+Per-symbol API reference is intended to be auto-generated from docstrings;
+design rationale and decision history live in the project's internal
 architecture notes.

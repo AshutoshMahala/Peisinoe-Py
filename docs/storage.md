@@ -38,9 +38,14 @@ r.materialize()                               # role-tagged Messages of typed Pa
 `pkg[name]` → an `Assembly`; `pkg.unit(name)` → a `Unit`; `pkg.assemblies()` /
 `pkg.units()` list what's there.
 
+For a guided end-to-end walk (build in Python → author on disk → verify the
+identities match), see the [tutorial](tutorial.md).
+
 ---
 
-## Units — three forms, one result
+## Concepts
+
+### Units — three forms, one result
 
 A **unit** is a reusable piece of prompt content. It compiles to a
 `peisinoe_core.Unit`; how much file structure you use is up to the content:
@@ -62,7 +67,38 @@ tags: [safety]
 Priority help for {{name}}.
 ```
 
-### `unit.yaml`
+### Assemblies — one deployable prompt
+
+An **assembly** (`<name>.prompt.yaml`) is one deployable prompt (one model
+call): an ordered list of **named parts**, each wiring a unit and binding its
+params. The part `name` is the message role (`system` / `user` / `assistant`).
+`load(...)[name]` returns it as a `peisinoe_core.Assembly`, ready to
+`.resolve(inputs).materialize()`.
+
+### Packages and boundaries
+
+A `.prompt` folder is a **self-contained boundary**: its assemblies and units live
+together and its units are shared *within* it. Put **related** prompts (that share
+units) in one `.prompt` folder; put **unrelated** ones in **separate** `.prompt`
+folders under a workspace of your choosing.
+
+Discovery inside a package: `*.prompt.yaml` → assemblies; `.md` files and folders
+with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
+`index.yaml` are skipped.
+
+### Two kinds of names
+
+The package addresses a unit by its **file/folder name** (`user_message.md` →
+`pkg.unit("user_message")`; a `child:`/part reference uses this name too). A
+`unit.yaml` may also declare `name:` — that sets the unit's **identity name**
+(the one that participates in its hashes), defaulting to the folder name. They
+usually coincide; they don't have to.
+
+---
+
+## How-to
+
+### Write a `unit.yaml`
 
 Two things: the unit's **signature** and its ordered **sections**.
 
@@ -104,15 +140,10 @@ has a `name`.
 > Quote YAML's magic words when you mean the string: a `Select` case key
 > `"on"`/`"off"` (or `default: "off"`) — unquoted, YAML reads them as booleans.
 
----
-
-## Assemblies — `<name>.prompt.yaml`
-
-An **assembly** is one deployable prompt (one model call): an ordered list of
-**named parts**, each wiring a unit and binding its params. The part `name` is the
-message role (`system` / `user` / `assistant`).
+### Wire an assembly
 
 ```yaml
+# support.prompt/triage.prompt.yaml
 name: triage
 parts:
   - name: system
@@ -126,23 +157,7 @@ parts:
       question: "{{question}}"
 ```
 
-`load("support.prompt")["triage"]` returns this as a `peisinoe_core.Assembly`,
-ready to `.resolve(inputs).materialize()`.
-
----
-
-## Packages and boundaries
-
-A `.prompt` folder is a **self-contained boundary**: its assemblies and units live
-together and its units are shared *within* it. Put **related** prompts (that share
-units) in one `.prompt` folder; put **unrelated** ones in **separate** `.prompt`
-folders under a workspace of your choosing.
-
-Discovery inside a package: `*.prompt.yaml` → assemblies; `.md` files and folders
-with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
-`index.yaml` are skipped.
-
-### Sharing across packages — pinned imports
+### Import a unit from another package — pinned
 
 Reuse a unit from *another* package via `index.yaml`, pinned to its version:
 

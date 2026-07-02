@@ -37,7 +37,8 @@ r.materialize_text()  # "Hello Ada." — convenience for the text-only case
 `materialize_text()` is a convenience that only works when every part is text.
 
 That's the whole loop: **build → resolve → materialize**, with a content hash at
-every step.
+every step. For a guided end-to-end walk (branching, identities, on-disk
+authoring, eval coverage), start with the [tutorial](tutorial.md).
 
 ---
 
@@ -45,8 +46,8 @@ every step.
 
 ### Typed content, never bare strings
 
-A section's content is a sequence of **typed parts**, so multi-modal is native
-from day one — no painful migration later:
+A section's content is a sequence of **typed parts** — text is one kind among
+several, not the assumed default:
 
 - **`Text`** — UTF-8 text; the only part that takes `{{placeholders}}`.
 - **`Blob`** — inline bytes (an image, audio, any binary) with a media type.
