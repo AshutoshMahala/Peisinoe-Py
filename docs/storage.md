@@ -69,11 +69,13 @@ Priority help for {{name}}.
 
 ### Assemblies — one deployable prompt
 
-An **assembly** (`<name>.prompt.yaml`) is one deployable prompt (one model
-call): an ordered list of **named parts**, each wiring a unit and binding its
-params. The part `name` is the message role (`system` / `user` / `assistant`).
-`load(...)[name]` returns it as a `peisinoe_core.Assembly`, ready to
-`.resolve(inputs).materialize()`.
+An **assembly** (`<name>.prompt.yaml`) is one deployable prompt (a call to a
+model): an ordered list of **parts**, each a `{ name, unit, bind?, role? }`. The
+part `name` is just an **identifier**; `role` is a *separate, optional* label — the
+message role. Roles are an **extensible enum**: the base set is `system` / `user` /
+`assistant` / `tool`, and a package adds its own in `index.yaml` (`roles:`); a part
+with no `role` is a **role-less** message (a plain document). `load(...)[name]`
+returns a `peisinoe_core.Assembly`, ready to `.resolve(inputs).materialize()`.
 
 ### Packages and boundaries
 
@@ -89,7 +91,7 @@ with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
 ### Two kinds of names
 
 The package addresses a unit by its **file/folder name** (`user_message.md` →
-`pkg.unit("user_message")`; a `child:`/part reference uses this name too). A
+`pkg.unit("user_message")`; a `unit:`/part reference uses this name too). A
 `unit.yaml` may also declare `name:` — that sets the unit's **identity name**
 (the one that participates in its hashes), defaulting to the folder name. They
 usually coincide; they don't have to.
@@ -124,9 +126,8 @@ sections:                    # an ordered list (order is significant)
   - name: shot
     input: screenshot        # a typed hole the caller fills
   - name: disc
-    child:                   # compose another unit (by name)
-      unit: disclaimer
-      bind: { region: "{{region}}" }
+    unit: disclaimer         # compose another unit (by name) + bind its params
+    bind: { region: "{{region}}" }
   - name: closing
     text: "Ask if unclear."  # inline literal
     tags: [closing]
@@ -134,8 +135,9 @@ sections:                    # an ordered list (order is significant)
 
 Section kinds: `include` / `text` (+`raw`) / `blob` / `ref` / `input` for leaves;
 `type: Select` / `type: Arrange` for branches (a case value is a path — shorthand
-for `include` — or a nested section); `child` to embed another unit. Every section
-has a `name`.
+for `include` — or a nested section); `unit:` (+ optional `bind:`) to compose
+another unit. Every section has a `name`. Referencing a unit reads the same in a
+section and in an assembly part — a flat `unit:`.
 
 > Quote YAML's magic words when you mean the string: a `Select` case key
 > `"on"`/`"off"` (or `default: "off"`) — unquoted, YAML reads them as booleans.
@@ -163,6 +165,7 @@ Reuse a unit from *another* package via `index.yaml`, pinned to its version:
 
 ```yaml
 # support.prompt/index.yaml
+roles: [prompt, negative]      # optional: extend the base role vocabulary
 imports:
   Disclaimer:
     from: ../_lib.prompt         # another .prompt package
@@ -170,7 +173,7 @@ imports:
     version: "f3a9c1…"           # unit.full_version(); the loader asserts it matches
 ```
 
-A `child:`/part that references `Disclaimer` then resolves to the imported unit. A
+A `unit:`/part that references `Disclaimer` then resolves to the imported unit. A
 mismatched pin or missing package/unit is an error.
 
 ---

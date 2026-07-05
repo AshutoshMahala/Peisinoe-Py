@@ -24,6 +24,7 @@ from .errors import (
     PathEscape,
     StorageError,
     UnitNotFound,
+    UnknownRole,
 )
 from .package import Package, load
 from .unit_loader import load_unit
@@ -40,6 +41,7 @@ __all__ = [
     "PathEscape",
     "StorageError",
     "UnitNotFound",
+    "UnknownRole",
     "load",
     "load_unit",
 ]

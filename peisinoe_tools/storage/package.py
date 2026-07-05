@@ -14,7 +14,7 @@ from pathlib import Path
 
 from peisinoe_core import Assembly, MessageSpec, Unit
 
-from .coerce import require_str
+from .coerce import as_str_list, require_str
 from .errors import (
     CircularReference,
     DuplicateUnit,
@@ -22,6 +22,7 @@ from .errors import (
     ImportPinMismatch,
     ManifestError,
     UnitNotFound,
+    UnknownRole,
 )
 from .manifest import build_bind
 from .parse import Parser, parse_file
@@ -29,8 +30,10 @@ from .unit_loader import load_unit
 
 _ASSEMBLY_SUFFIX = ".prompt.yaml"
 _ASSEMBLY_KEYS = {"name", "parts"}  # assembly-level params arrive later; imports live in index.yaml
-_INDEX_KEYS = {"name", "imports"}
+_INDEX_KEYS = {"name", "imports", "roles"}
 _PART_KEYS = {"name", "unit", "bind", "role"}  # a slot: identifier + unit ref + optional role
+#: Always-valid roles; a package extends this via ``index.yaml`` ``roles:`` (§4.4).
+_BASE_ROLES = frozenset({"system", "user", "assistant", "tool"})
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class Package:
         self._folder = folder
         self._parse = parse
         self._name = folder.name
+        self._roles: set[str] = set(_BASE_ROLES)  # base + index.yaml roles: extensions
         self._assembly_paths: dict[str, Path] = {}
         self._unit_paths: dict[str, Path] = {}
         self._imports: dict[str, _Import] = {}
@@ -103,6 +107,9 @@ class Package:
         raw_name = data.get("name")
         if raw_name is not None:
             self._name = require_str(raw_name, "index.yaml 'name'")
+        raw_roles = data.get("roles")
+        if raw_roles is not None:
+            self._roles |= set(as_str_list(raw_roles, "index.yaml 'roles'"))
         self._imports = self._parse_imports(data.get("imports") or {})
 
     def _parse_imports(self, spec: object) -> dict[str, _Import]:
@@ -216,5 +223,11 @@ class Package:
         bind = build_bind(spec.get("bind", {}), f"part {name!r}")
         raw_role = spec.get("role")
         role = require_str(raw_role, f"{path.name} part 'role'") if raw_role is not None else None
-        # The core validates bind coverage; role is a free optional label (§4.4).
+        if role is not None and role not in self._roles:
+            raise UnknownRole(
+                f"{path.name} part role {role!r} is not a declared role — "
+                f"roles are {sorted(self._roles)} (add it to index.yaml 'roles:' if intentional)",
+                path=str(path),
+            )
+        # The core validates bind coverage; role is an optional label from the vocabulary (§4.4).
         return MessageSpec(role, self.unit(uref), bind)

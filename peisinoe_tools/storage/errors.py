@@ -142,3 +142,11 @@ class ImportPinMismatch(StorageError):
     primary = "Import"
     sequence = Sequence.MISMATCH
     _summary = "import pin does not match the resolved unit"
+
+
+class UnknownRole(StorageError):
+    """``E.Load.Role.NOT_FOUND`` — a part's role is not in the package's vocabulary."""
+
+    primary = "Role"
+    sequence = Sequence.NOT_FOUND
+    _summary = "part role is not a declared role"
