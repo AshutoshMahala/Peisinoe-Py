@@ -92,10 +92,17 @@ def test_section_with_two_kinds_errors(tmp_path: Path) -> None:
         load_unit(_bad(tmp_path, "sections:\n  - name: s\n    text: hi\n    input: x\n"))
 
 
-def test_child_needs_a_package_context(tmp_path: Path) -> None:
-    # `child:` resolves unit refs by name → needs load(package), not bare load_unit.
-    body = "sections:\n  - name: s\n    child:\n      unit: other\n"
+def test_unit_ref_needs_a_package_context(tmp_path: Path) -> None:
+    # A flat `unit:` reference resolves by name → needs load(package), not bare load_unit.
+    body = "sections:\n  - name: s\n    unit: other\n"
     with pytest.raises(ManifestError):
+        load_unit(_bad(tmp_path, body))
+
+
+def test_nested_child_is_rejected_with_guidance(tmp_path: Path) -> None:
+    # The nested `child:` is retired; the loader points to the flat `unit:` form.
+    body = "sections:\n  - name: s\n    child:\n      unit: other\n"
+    with pytest.raises(SectionKindError):
         load_unit(_bad(tmp_path, body))
 
 

@@ -1,11 +1,13 @@
 name: triage
 parts:
   - name: system
+    role: system
     unit: system
     bind:
       tier: "{{tier}}"
       region: "{{region}}"
   - name: user
+    role: user
     unit: user
     bind:
       question: "{{question}}"

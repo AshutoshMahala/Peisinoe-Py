@@ -108,14 +108,17 @@ def _build_section(
     if not name:
         raise ManifestError("section 'name' must be non-empty")
     if "child" in spec:
-        return _child_section(name, spec, resolve_ref)
+        raise SectionKindError(
+            f"section {name!r}: reference a unit with 'unit:' + 'bind:', not the nested 'child:'"
+        )
+    if "unit" in spec:
+        return _unit_section(name, spec, resolve_ref)
     if "type" in spec:
         return _branch_section(name, spec, folder, parse, resolve_ref)
     kinds = [kind for kind in _LEAF_KINDS if kind in spec]
     if len(kinds) != 1:
         raise SectionKindError(
-            f"section {name!r} needs one of {list(_LEAF_KINDS)}, a 'type', or 'child'; "
-            f"found {kinds}"
+            f"section {name!r} needs one of {list(_LEAF_KINDS)}, 'unit', or a 'type'; found {kinds}"
         )
     kind = kinds[0]
     if kind == "include":
@@ -131,20 +134,18 @@ def _build_section(
     return Static(name, Input(require_str(spec["input"], f"section {name!r} 'input'")), tags=tags)
 
 
-def _child_section(
+def _unit_section(
     name: str, spec: dict[object, object], resolve_ref: UnitResolver | None
 ) -> Child:
+    """A flat unit reference: ``unit: X`` (+ optional ``bind:``) → a core ``Child``."""
     if resolve_ref is None:
         raise ManifestError(
-            f"section {name!r}: 'child' resolves unit refs by name, which needs a package "
+            f"section {name!r}: a 'unit:' reference resolves by name, which needs a package "
             f"context — use load(folder), not load_unit on a bare path"
         )
-    cspec = spec["child"]
-    if not isinstance(cspec, dict):
-        raise ManifestError(f"section {name!r} 'child' must be a mapping")
-    uref = require_str(cspec.get("unit"), f"section {name!r} 'child.unit'")
+    uref = require_str(spec["unit"], f"section {name!r} 'unit'")
     tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
-    bind = build_bind(cspec.get("bind", {}), f"child {name!r}")
+    bind = build_bind(spec.get("bind", {}), f"unit ref {name!r}")
     return Child(name, resolve_ref(uref), bind=bind, tags=tags)
 
 

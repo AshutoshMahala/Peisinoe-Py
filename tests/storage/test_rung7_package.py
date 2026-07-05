@@ -106,10 +106,10 @@ def test_circular_child_reference(tmp_path: Path) -> None:
     (pkg_dir / "a").mkdir(parents=True)
     (pkg_dir / "b").mkdir()
     (pkg_dir / "a" / "unit.yaml").write_text(
-        "sections:\n  - name: s\n    child:\n      unit: b\n      bind: {}\n"
+        "sections:\n  - name: s\n    unit: b\n    bind: {}\n"
     )
     (pkg_dir / "b" / "unit.yaml").write_text(
-        "sections:\n  - name: s\n    child:\n      unit: a\n      bind: {}\n"
+        "sections:\n  - name: s\n    unit: a\n    bind: {}\n"
     )
     with pytest.raises(CircularReference):
         load(pkg_dir).unit("a")

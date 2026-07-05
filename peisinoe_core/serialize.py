@@ -327,10 +327,12 @@ def assembly_from_dict(d: Mapping[str, object]) -> Assembly:
         bind = _get(m, "bind")
         if not isinstance(bind, Mapping):
             raise SerializationError("message bind must be an object")
-        role = _str(m, "role")
+        role = _get(m, "role")
+        if role is not None and not isinstance(role, str):
+            raise SerializationError("message role must be a string or null")
         messages.append(
             MessageSpec(
-                role,  # type: ignore[arg-type]
+                role,
                 unit_from_dict_inner(_get(m, "unit")),
                 bind={k: _value_from_dict(v) for k, v in bind.items()},
             )

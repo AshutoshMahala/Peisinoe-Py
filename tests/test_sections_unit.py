@@ -126,8 +126,9 @@ def test_assembly_basics() -> None:
     assert asm.full_version() == asm.sha
     with pytest.raises(ValueError):
         Assembly("empty", messages=())
-    with pytest.raises(ValueError):
-        MessageSpec("robot", sys_u, bind={"name": "x"})  # bad role
+    # roles are free labels now (§4.4): any string, or None for a role-less message
+    assert MessageSpec("robot", sys_u, bind={"name": "x"}).role == "robot"
+    assert MessageSpec(None, sys_u, bind={"name": "x"}).role is None
 
 
 def test_section_maps_are_read_only() -> None:

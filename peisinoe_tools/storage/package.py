@@ -11,9 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
-from peisinoe_core import Assembly, MessageSpec, Role, Unit
+from peisinoe_core import Assembly, MessageSpec, Unit
 
 from .coerce import require_str
 from .errors import (
@@ -31,6 +30,7 @@ from .unit_loader import load_unit
 _ASSEMBLY_SUFFIX = ".prompt.yaml"
 _ASSEMBLY_KEYS = {"name", "parts"}  # assembly-level params arrive later; imports live in index.yaml
 _INDEX_KEYS = {"name", "imports"}
+_PART_KEYS = {"name", "unit", "bind", "role"}  # a slot: identifier + unit ref + optional role
 
 
 @dataclass(frozen=True)
@@ -204,8 +204,17 @@ class Package:
     def _build_part(self, spec: object, path: Path) -> MessageSpec:
         if not isinstance(spec, dict):
             raise ManifestError(f"{path.name}: each part must be a mapping", path=str(path))
-        role = require_str(spec.get("name"), f"{path.name} part 'name'")
+        unknown = {str(key) for key in spec} - _PART_KEYS
+        if unknown:
+            raise ManifestError(
+                f"{path.name}: unknown key(s) {sorted(unknown)} in a part — a part is "
+                f"{{name, unit, bind?, role?}} (reference a unit with 'unit:', not 'child:')",
+                path=str(path),
+            )
+        name = require_str(spec.get("name"), f"{path.name} part 'name'")  # identifier, not a role
         uref = require_str(spec.get("unit"), f"{path.name} part 'unit'")
-        bind = build_bind(spec.get("bind", {}), f"part {role!r}")
-        # The core validates the role (system/user/assistant) and bind coverage.
-        return MessageSpec(cast(Role, role), self.unit(uref), bind)
+        bind = build_bind(spec.get("bind", {}), f"part {name!r}")
+        raw_role = spec.get("role")
+        role = require_str(raw_role, f"{path.name} part 'role'") if raw_role is not None else None
+        # The core validates bind coverage; role is a free optional label (§4.4).
+        return MessageSpec(role, self.unit(uref), bind)

@@ -95,8 +95,8 @@ def test_local_unit_childs_an_imported_unit(tmp_path: Path) -> None:
     )
     (app / "wrapper" / "unit.yaml").write_text(
         "params:\n  region:\n"
-        "sections:\n  - name: d\n    child:\n      unit: Disclaimer\n"
-        '      bind:\n        region: "{{region}}"\n'
+        "sections:\n  - name: d\n    unit: Disclaimer\n"
+        '    bind:\n      region: "{{region}}"\n'
     )
     wrapper = load(app).unit("wrapper")
     text = wrapper.resolve({"region": "US"}).materialize_text()

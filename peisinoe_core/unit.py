@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from .content import Input, Text, Value
 from .errors import (
@@ -43,8 +43,10 @@ from .templating import extract_placeholders, whole_placeholder
 if TYPE_CHECKING:
     from .resolve import ResolvedPrompt
 
-Role = Literal["system", "user", "assistant"]
-_ROLES = ("system", "user", "assistant")
+#: A message's role/label. ``system``/``user``/``assistant`` are chat conventions,
+#: but any free string is allowed and ``None`` is a role-less message (§4.4). The
+#: role is opaque to the core (never interpreted) but *is* hashed.
+Role = str | None
 
 
 def _undeclared(
@@ -231,11 +233,14 @@ class Unit:
 
 
 class MessageSpec:
-    """One message: a role plus a unit and its bind. Renders to one message."""
+    """One message: an optional role/label plus a unit and its bind.
+
+    ``role`` is any free string (chat conventions: ``system``/``user``/
+    ``assistant``) or ``None`` for a role-less message; the core never interprets
+    it. Renders to one message.
+    """
 
     def __init__(self, role: Role, unit: Unit, bind: Mapping[str, Value] | None = None) -> None:
-        if role not in _ROLES:
-            raise ValueError(f"role must be one of {_ROLES}, got {role!r}")
         self.role: Role = role
         self.unit = unit
         self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
