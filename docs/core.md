@@ -60,9 +60,11 @@ several, not the assumed default:
 
 - A **`Unit`** is a self-contained prompt (params + sections). Its materialized
   messages have **no role** (`role=None`).
-- An **`Assembly`** arranges units into **role-tagged messages**
-  (`system`/`user`/`assistant`) via `MessageSpec`. Roles live *only* here — a
-  unit doesn't know about them.
+- An **`Assembly`** arranges units into messages via `MessageSpec`. A message's
+  **role is an optional free label** (`system`/`user`/`assistant` are the chat
+  conventions; `None` = a role-less message — a plain document). Roles live
+  *only* here — a unit doesn't know about them — and the core never interprets
+  a role; it preserves and hashes it.
 
 ### Branching, ordering, composition
 

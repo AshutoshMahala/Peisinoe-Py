@@ -185,17 +185,21 @@ Offer priority help. Always mention escalation.
 {{question}}
 ```
 
-`triage.prompt.yaml` — the assembly; part names are the message roles:
+`triage.prompt.yaml` — the assembly. A part's `name` is its identifier; `role`
+is a separate, *optional* label (leave it off for a role-less message — a plain
+document):
 
 ```yaml
 name: triage
 parts:
-  - name: system
+  - name: context
+    role: system
     unit: system
     bind:
       tier: "{{tier}}"
       question: "{{question}}"
-  - name: user
+  - name: ask
+    role: user
     unit: user_message
     bind:
       question: "{{question}}"
