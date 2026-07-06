@@ -62,7 +62,7 @@ def normalize_text(raw: str) -> str:
     return raw.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
 
 
-def read_parts(raw: str, *, root: Path, raw_text: bool = False) -> tuple[Content, ...]:
+def read_parts(raw: str, *, root: Path) -> tuple[Content, ...]:
     """A content file's text → ordered ``Text``/``Blob`` parts in document order."""
     text = normalize_text(raw)
     parts: list[Content] = []
@@ -70,15 +70,17 @@ def read_parts(raw: str, *, root: Path, raw_text: bool = False) -> tuple[Content
     for match in _EMBED_RE.finditer(text):
         pre = text[pos : match.start()]
         if pre:
-            parts.append(Text(pre, raw=raw_text))
+            parts.append(Text(pre))
         parts.append(_embed_blob(root, match.group("path").strip()))
         pos = match.end()
     tail = text[pos:]
     if tail:
-        parts.append(Text(tail, raw=raw_text))
+        parts.append(Text(tail))
     if not parts:  # empty file — a Static needs at least one part
-        parts.append(Text("", raw=raw_text))
+        parts.append(Text(""))
     return tuple(parts)
+
+
 
 
 def _embed_blob(root: Path, rel: str) -> Blob:

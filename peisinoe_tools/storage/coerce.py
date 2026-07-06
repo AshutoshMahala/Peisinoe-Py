@@ -8,7 +8,7 @@ ambiguous bool case loudly rather than mis-coercing it.
 
 from __future__ import annotations
 
-from peisinoe_core import Scalar
+from peisinoe_core import Param, Scalar
 
 from .errors import ManifestError
 
@@ -45,3 +45,27 @@ def require_str(value: object, what: str) -> str:
     if not isinstance(value, str):
         raise ManifestError(f"{what} must be a string, got {type(value).__name__}")
     return value
+
+
+def build_params(spec: object) -> tuple[Param, ...]:
+    """A ``params`` mapping (keyed by name) → ``Param``s.
+
+    One schema everywhere — ``unit.yaml`` and ``.md`` front-matter share it: empty
+    value = required str; a mapping gives ``type``/``default``/``sensitive``.
+    """
+    if not isinstance(spec, dict):
+        raise ManifestError("'params' must be a mapping keyed by param name")
+    out: list[Param] = []
+    for raw_name, raw_detail in spec.items():
+        pname = require_str(raw_name, "param name")
+        detail = raw_detail or {}
+        if not isinstance(detail, dict):
+            raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
+        type_name = require_str(detail.get("type", "str"), f"param {pname!r} 'type'")
+        default = detail.get("default")
+        if default is not None:
+            if type_name in ("blob", "ref"):
+                raise ManifestError(f"binary param {pname!r} may not have a default")
+            default = coerce_default(default, type_name, pname)
+        out.append(Param(pname, default=default, sensitive=bool(detail.get("sensitive", False))))
+    return tuple(out)

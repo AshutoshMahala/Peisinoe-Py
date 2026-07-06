@@ -15,7 +15,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .content import Input, Text, Value
+from .content import Input, Value
 from .errors import (
     BuildValidationError,
     DuplicateParam,
@@ -59,21 +59,19 @@ def _undeclared(
 def _collect_scope_problems(
     section: Section, params: frozenset[str], path: str
 ) -> list[PeisinoeError]:
-    """Every placeholder / Input / Select-`on` must reference a declared param.
+    """Every Input / Select-`on` / bind reference must name a declared param.
 
-    Collects *all* offenders (across nested cases / items) so a malformed
-    template surfaces every problem at once.
+    Text ``{{placeholders}}`` are deliberately **not** validated: the declared
+    signature *scopes* substitution — a token whose name is declared is a hole;
+    any other ``{{…}}`` token is literal content (see resolve). Explicit
+    structural references (Input, ``on``, binds) stay strict. Collects *all*
+    offenders (across nested cases / items) so a malformed template surfaces
+    every problem at once.
     """
     out: list[PeisinoeError] = []
     if isinstance(section, Static):
         for part in section.parts:
-            if isinstance(part, Text) and not part.raw:
-                out += [
-                    _undeclared(n, params, f"placeholder {{{{{n}}}}} is not a declared param", path)
-                    for n in extract_placeholders(part.text)
-                    if n not in params
-                ]
-            elif isinstance(part, Input) and part.param not in params:
+            if isinstance(part, Input) and part.param not in params:
                 msg = f"Input references undeclared param {part.param!r}"
                 out.append(_undeclared(part.param, params, msg, path))
     elif isinstance(section, Select):

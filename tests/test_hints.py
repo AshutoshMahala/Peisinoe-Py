@@ -25,9 +25,9 @@ def test_no_suffix_when_nothing_is_close() -> None:
     assert "did you mean" not in str(ei.value)
 
 
-def test_undeclared_placeholder_suggests_at_build() -> None:
+def test_undeclared_input_suggests_at_build() -> None:
     with pytest.raises(p.errors.UndeclaredPlaceholder) as ei:
-        p.Unit("U", params=("username",), sections=(p.Static("s", p.Text("Hi {{usernme}}.")),))
+        p.Unit("U", params=("username",), sections=(p.Static("s", p.Input("usernme")),))
     assert "did you mean 'username'?" in str(ei.value)
 
 

@@ -207,8 +207,10 @@ def _check_value(name: str, v: object, where: str) -> Value:
 def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
     """Split ``text`` at each ``{{placeholder}}`` into literal + value segments.
 
-    Each substituted span keeps its source param and taint, so redaction can
-    target just the value. Same errors as plain substitution.
+    Substitution is **scoped to the declared signature**: a token whose name is
+    in scope is a hole; any other ``{{…}}`` token is literal content and passes
+    through untouched. Each substituted span keeps its source param and taint,
+    so redaction can target just the value.
     """
     segs: list[Segment] = []
     pos = 0
@@ -217,7 +219,9 @@ def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
             segs.append(Segment(text[pos : m.start()]))
         name = m.group(1)
         if name not in scope:
-            raise PlaceholderUnbound(f"placeholder {{{{{name}}}}} is unbound", section_path=path)
+            segs.append(Segment(m.group(0)))  # undeclared → literal token, not a hole
+            pos = m.end()
+            continue
         v = scope[name]
         if not isinstance(v, tuple):  # _Binary or _Seq — neither is substitutable text
             kind = type(v.value).__name__ if isinstance(v, _Binary) else "list"

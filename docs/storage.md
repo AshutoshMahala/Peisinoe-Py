@@ -58,13 +58,23 @@ A **unit** is a reusable piece of prompt content. It compiles to a
 
 A Markdown file becomes one section whose parts follow document order; an
 `![alt](path)` embed becomes a `Blob` (bytes read from `path`). Optional YAML
-**front-matter** carries block metadata — `tags`, `raw` (skip `{{}}`), `name`:
+**front-matter** carries block metadata — `tags`, `name` — and, when the file
+*is* the unit, `params`: the **complete declared signature** (same schema as
+`unit.yaml`). The signature **scopes substitution**: only declared names are
+holes; any other `{{…}}` token is *literal content*. So `params: {}` means "no
+holes" — a fully literal file (there is no `raw` key), and L1 files get
+defaults/types without a folder. Absent ⇒ params are inferred from `{{…}}`
+(every token a required str), as before:
 
 ```markdown
 ---
+params:
+  name:                 # required str
+  tier:
+    default: free       # a default — without graduating to unit.yaml
 tags: [safety]
 ---
-Priority help for {{name}}.
+Hello {{name}}, priority help for the {{tier}} tier.
 ```
 
 ### Assemblies — one deployable prompt

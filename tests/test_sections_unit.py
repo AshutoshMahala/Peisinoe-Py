@@ -53,9 +53,10 @@ def test_unit_duplicate_section() -> None:
         Unit("u", sections=(Static("dup", "x"), Static("dup", "y")))
 
 
-def test_unit_undeclared_placeholder_in_text() -> None:
-    with pytest.raises(UndeclaredPlaceholder):
-        Unit("u", params=("a",), sections=(Static("s", Text("hello {{b}}")),))
+def test_undeclared_placeholder_in_text_is_literal() -> None:
+    # scoped substitution: {{b}} is not declared -> literal content, not an error
+    u = Unit("u", params=("a",), sections=(Static("s", Text("hello {{b}} {{a}}")),))
+    assert u.resolve({"a": "x"}).materialize_text() == "hello {{b}} x"
 
 
 def test_raw_text_placeholder_not_validated() -> None:

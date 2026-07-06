@@ -1,4 +1,4 @@
 ---
-raw: true
+params: {}
 ---
 Use {{var}} literally.

@@ -17,7 +17,6 @@ from peisinoe_core import (
     Blob,
     Child,
     Input,
-    Param,
     Ref,
     Section,
     Select,
@@ -27,7 +26,7 @@ from peisinoe_core import (
     Value,
 )
 
-from .coerce import as_str_list, coerce_default, require_str
+from .coerce import as_str_list, build_params, require_str
 from .errors import ContentError, FileMissing, ManifestError, SectionKindError
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .markdown import media_type_for, read_parts
@@ -56,7 +55,7 @@ def load_manifest_unit(
     name = require_str(raw_name, "unit.yaml 'name'") if raw_name is not None else folder.name
     raw_joiner = data.get("joiner")
     joiner = require_str(raw_joiner, "unit.yaml 'joiner'") if raw_joiner is not None else "\n\n"
-    params = _build_params(data.get("params") or {})
+    params = build_params(data.get("params") or {})
     sections = _build_sections(data.get("sections"), folder, parse, resolve_ref)
     return Unit(name, params=params, sections=sections, joiner=joiner)
 
@@ -70,25 +69,6 @@ def build_bind(spec: object, who: str) -> dict[str, Value]:
         key = require_str(raw_key, f"{who} bind key")
         out[key] = require_str(raw_val, f"{who} bind {key!r}")
     return out
-
-
-def _build_params(spec: object) -> tuple[Param, ...]:
-    if not isinstance(spec, dict):
-        raise ManifestError("unit.yaml 'params' must be a mapping")
-    out: list[Param] = []
-    for raw_name, raw_detail in spec.items():
-        pname = require_str(raw_name, "param name")
-        detail = raw_detail or {}
-        if not isinstance(detail, dict):
-            raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
-        type_name = require_str(detail.get("type", "str"), f"param {pname!r} 'type'")
-        default = detail.get("default")
-        if default is not None:
-            if type_name in ("blob", "ref"):
-                raise ManifestError(f"binary param {pname!r} may not have a default")
-            default = coerce_default(default, type_name, pname)
-        out.append(Param(pname, default=default, sensitive=bool(detail.get("sensitive", False))))
-    return tuple(out)
 
 
 def _build_sections(
@@ -154,19 +134,23 @@ def _include_section(
 ) -> Static:
     if "tags" in spec or "raw" in spec:
         raise ManifestError(
-            f"include section {name!r}: tags/raw come from the file's front-matter, not yaml"
+            f"include section {name!r}: tags come from the file's front-matter, not yaml"
         )
     rel = require_str(spec["include"], f"section {name!r} 'include'")
     return _include_file(name, rel, folder, parse)
 
 
 def _include_file(name: str, rel: str, folder: Path, parse: Parser | None) -> Static:
+    """An included content file. Substitution is scoped by the *core*: only the
+    including unit's declared params are holes; other ``{{…}}`` tokens are literal
+    — an included file never needs a ``raw`` switch.
+    """
     file = safe_join(folder, rel)
     if not file.is_file():
         raise FileMissing(f"included file not found: {rel!r}", path=rel)
     front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
-    parts = read_parts(body, root=file.parent, raw_text=fm.raw)
+    parts = read_parts(body, root=file.parent)
     return Static(name, *parts, tags=fm.tags)
 
 

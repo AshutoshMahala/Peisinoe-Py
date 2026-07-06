@@ -1,21 +1,28 @@
-"""YAML front-matter — per-block metadata (``name`` / ``tags`` / ``raw``).
+"""YAML front-matter — per-block metadata + an optional declared signature.
 
 Opt-in: a file with no leading ``---`` has no front-matter and needs no parser
-(rung 1/2 stay parser-free). Front-matter carries *block metadata only*, never
-structure (Storage.md §15.4-15.5): ``tags`` (opaque labels, not hashed), ``raw``
-(``Text(raw=)``, hashed), and ``name`` (identity override; used only when the file
-is a standalone unit). ``sensitive`` is deliberately absent — taint is a *param*
-attribute, not content metadata (§18.5).
+(rung 1/2 stay parser-free). Front-matter carries block metadata (Storage.md
+§15.4-15.5): ``tags`` (opaque labels, not hashed), ``name`` (identity override),
+and — when the file *is* the unit — ``params``, the unit's **complete declared
+signature** (same schema as ``unit.yaml``). A declared signature **scopes
+substitution**: only declared names are holes; other ``{{…}}`` tokens are literal
+content. ``params: {}`` = a fully literal file — which **retires** the old ``raw``
+front-matter key. ``name``/``params`` apply only standalone (L1/L2); an
+``include:``d file scopes against the *including* unit's signature. ``sensitive``
+per *content* is deliberately absent — taint is a param attribute.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from peisinoe_core import Param
+
+from .coerce import build_params
 from .errors import FrontMatterError
 from .parse import Parser, resolve_parser
 
-_ALLOWED = {"name", "tags", "raw"}
+_ALLOWED = {"name", "tags", "params"}
 
 
 @dataclass(frozen=True)
@@ -24,7 +31,7 @@ class FrontMatter:
 
     name: str | None = None
     tags: tuple[str, ...] = ()
-    raw: bool = False
+    params: tuple[Param, ...] | None = None  # None = not declared → infer from {{…}}
 
 
 def split_front_matter(raw: str) -> tuple[str | None, str]:
@@ -60,10 +67,11 @@ def parse_front_matter(front: str, parse: Parser | None) -> FrontMatter:
     unknown = set(data) - _ALLOWED
     if unknown:
         raise FrontMatterError(f"unknown front-matter key(s): {sorted(map(str, unknown))}")
+    raw_params = data.get("params")
     return FrontMatter(
         name=_as_name(data.get("name")),
         tags=_as_tags(data.get("tags", [])),
-        raw=_as_raw(data.get("raw", False)),
+        params=build_params(raw_params) if raw_params is not None else None,
     )
 
 
@@ -80,9 +88,3 @@ def _as_tags(value: object) -> tuple[str, ...]:
             "(quote ambiguous values like 'on'/'off' — the Norway problem)"
         )
     return tuple(value)
-
-
-def _as_raw(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    raise FrontMatterError(f"front-matter 'raw' must be true/false, got {type(value).__name__}")

@@ -15,9 +15,10 @@ single section's name is the unit name (§18.6).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
-from peisinoe_core import Content, Static, Text, Unit
+from peisinoe_core import Content, Param, Static, Text, Unit
 from peisinoe_core.templating import extract_placeholders
 
 from .errors import BundleNotFound, FileMissing
@@ -57,13 +58,22 @@ def _load_folder(p: Path, parse: Parser | None, resolve_ref: UnitResolver | None
 
 
 def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> Unit:
-    """Compile one content file (L1 bare ``.md`` or L2 ``index.md``) into a ``Unit``."""
+    """Compile one content file (L1 bare ``.md`` or L2 ``index.md``) into a ``Unit``.
+
+    Params: a front-matter ``params:`` block is the **complete declared signature**,
+    and it **scopes substitution** — only declared names are holes; other ``{{…}}``
+    tokens become literal (raw) chunks (``params: {}`` = fully literal file). Absent,
+    params are inferred from ``{{…}}`` (all required str) — zero-config L1 unchanged.
+    """
     front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
-    parts = read_parts(body, root=file.parent, raw_text=fm.raw)
+    parts = read_parts(body, root=file.parent)
     name = fm.name or default_name
     section = Static(name, *parts, tags=fm.tags)
-    return Unit(name, params=_inferred_params(parts), sections=(section,))
+    params: Sequence[Param | str] = (
+        fm.params if fm.params is not None else _inferred_params(parts)
+    )
+    return Unit(name, params=params, sections=(section,))
 
 
 def _inferred_params(parts: tuple[Content, ...]) -> tuple[str, ...]:

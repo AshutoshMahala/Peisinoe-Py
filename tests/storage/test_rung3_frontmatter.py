@@ -46,14 +46,16 @@ def test_tags_do_not_affect_identity() -> None:
     assert tagged.full_version() == untagged.full_version()
 
 
-def test_raw_flag_disables_substitution() -> None:
+def test_empty_signature_makes_file_literal() -> None:
+    # `params: {}` = zero holes: substitution is scoped to the (empty) signature,
+    # so {{var}} is literal content. (This replaced the retired `raw:` key.)
     loaded = load_unit(FIXTURES / "raw_example.md")
     built = p.Unit(
         "raw_example",
-        sections=(p.Static("raw_example", p.Text("Use {{var}} literally.", raw=True)),),
+        sections=(p.Static("raw_example", p.Text("Use {{var}} literally.")),),
     )
     assert_same_unit(loaded, built, {})
-    assert loaded.required_inputs() == []  # raw → no placeholder inference
+    assert loaded.required_inputs() == []  # nothing declared, nothing inferred
     assert loaded.resolve({}).materialize_text() == "Use {{var}} literally."
 
 
@@ -76,8 +78,9 @@ def test_norway_tag_must_be_quoted(tmp_path: Path) -> None:
         load_unit(tmp_path / "u.md")
 
 
-def test_bad_raw_type_errors(tmp_path: Path) -> None:
-    (tmp_path / "u.md").write_text('---\nraw: "yes please"\n---\nHi.')
+def test_raw_key_is_retired(tmp_path: Path) -> None:
+    # `raw:` left the front-matter vocabulary — declare `params: {}` instead.
+    (tmp_path / "u.md").write_text("---\nraw: true\n---\nHi.")
     with pytest.raises(FrontMatterError):
         load_unit(tmp_path / "u.md")
 
