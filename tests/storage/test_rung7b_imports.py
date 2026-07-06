@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import peisinoe_core as p
-from peisinoe_tools.storage import ImportNotFound, ImportPinMismatch, load
+from peisinoe_tools.storage import CircularReference, ImportNotFound, ImportPinMismatch, load
 
 pytest.importorskip("yaml")
 
@@ -101,3 +101,52 @@ def test_local_unit_childs_an_imported_unit(tmp_path: Path) -> None:
     wrapper = load(app).unit("wrapper")
     text = wrapper.resolve({"region": "US"}).materialize_text()
     assert text == "Disclaimer for US."
+
+
+def _write_pkg(folder: Path, index: str, units: dict[str, str]) -> None:
+    folder.mkdir()
+    (folder / "index.yaml").write_text(index)
+    for name, unit_yaml in units.items():
+        (folder / name).mkdir()
+        (folder / name / "unit.yaml").write_text(unit_yaml)
+
+
+def test_cross_package_cycle_is_a_coded_error_not_a_hang(tmp_path: Path) -> None:
+    # a.ping -> imports b.pong -> imports a.ping: previously infinite recursion
+    # (each import built a FRESH Package with an empty _building guard). With the
+    # shared instance cache, the loop reaches the SAME Package and the in-progress
+    # guard raises a coded CircularReference. Pins are never reached, so dummies ok.
+    _write_pkg(
+        tmp_path / "a.prompt",
+        'imports:\n  Pong:\n    from: ../b.prompt\n    unit: pong\n    version: "x"\n',
+        {"ping": "sections:\n  - name: s\n    unit: Pong\n    bind: {}\n"},
+    )
+    _write_pkg(
+        tmp_path / "b.prompt",
+        'imports:\n  Ping:\n    from: ../a.prompt\n    unit: ping\n    version: "x"\n',
+        {"pong": "sections:\n  - name: s\n    unit: Ping\n    bind: {}\n"},
+    )
+    with pytest.raises(CircularReference):
+        load(tmp_path / "a.prompt").unit("ping")
+
+
+def test_mutual_package_imports_without_unit_cycle_are_fine(tmp_path: Path) -> None:
+    # Packages may import from each other as long as no UNIT dependency loops —
+    # resolution is lazy, so only actually-referenced chains matter.
+    (tmp_path / "b.prompt").mkdir()
+    (tmp_path / "b.prompt" / "greet.md").write_text("hello from b")
+    (tmp_path / "b.prompt" / "index.yaml").write_text(
+        'imports:\n  FromA:\n    from: ../a.prompt\n    unit: hello\n    version: "unused"\n'
+    )
+    greet_pin = load(tmp_path / "b.prompt").unit("greet").full_version()
+    (tmp_path / "a.prompt").mkdir()
+    (tmp_path / "a.prompt" / "hello.md").write_text("hello from a")
+    (tmp_path / "a.prompt" / "index.yaml").write_text(
+        f'imports:\n  FromB:\n    from: ../b.prompt\n    unit: greet\n    version: "{greet_pin}"\n'
+    )
+    (tmp_path / "a.prompt" / "x").mkdir()
+    (tmp_path / "a.prompt" / "x" / "unit.yaml").write_text(
+        "sections:\n  - name: s\n    unit: FromB\n    bind: {}\n"
+    )
+    unit = load(tmp_path / "a.prompt").unit("x")
+    assert unit.resolve({}).materialize_text() == "hello from b"

@@ -56,7 +56,9 @@ def load(path: str | Path, *, parse: Parser | None = None) -> Package:
 class Package:
     """A loaded package: assemblies (``pkg[name]``) over a shared unit pool."""
 
-    def __init__(self, folder: Path, parse: Parser | None) -> None:
+    def __init__(
+        self, folder: Path, parse: Parser | None, *, _ext_cache: dict[Path, Package] | None = None
+    ) -> None:
         self._folder = folder
         self._parse = parse
         self._name = folder.name
@@ -66,7 +68,13 @@ class Package:
         self._imports: dict[str, _Import] = {}
         self._unit_cache: dict[str, Unit] = {}
         self._assembly_cache: dict[str, Assembly] = {}
-        self._ext_cache: dict[Path, Package] = {}
+        # One instance per package folder, shared across the whole import graph
+        # (root included). This is what makes cross-package cycles DETECTABLE: an
+        # import that loops back reaches the *same* Package instance, whose
+        # in-progress `_building` guard then raises a coded CircularReference
+        # instead of recursing forever through fresh instances.
+        self._ext_cache: dict[Path, Package] = _ext_cache if _ext_cache is not None else {}
+        self._ext_cache[folder.resolve()] = self
         self._building: set[str] = set()
         self._discover()
         self._load_index()
@@ -140,7 +148,9 @@ class Package:
         if name in self._unit_cache:
             return self._unit_cache[name]
         if name in self._building:
-            raise CircularReference(f"circular unit reference at {name!r}")
+            raise CircularReference(
+                f"circular unit reference at {name!r} (package {self._folder.name!r})"
+            )
         if name in self._imports:
             return self._resolve_import(name)
         if name not in self._unit_paths:
@@ -160,8 +170,9 @@ class Package:
             raise ImportNotFound(f"import {name!r}: package {spec.from_path!r} not found")
         ext = self._ext_cache.get(ext_folder)
         if ext is None:
-            ext = Package(ext_folder, self._parse)
-            self._ext_cache[ext_folder] = ext
+            # registers itself in the SHARED cache, so a loop back to any package
+            # already on the import path reuses that instance (cycle-detectable)
+            ext = Package(ext_folder, self._parse, _ext_cache=self._ext_cache)
         try:
             unit = ext.unit(spec.unit)
         except UnitNotFound as exc:
