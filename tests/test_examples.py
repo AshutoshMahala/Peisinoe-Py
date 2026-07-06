@@ -14,8 +14,15 @@ import pytest
 
 _EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 _RUNNABLE = sorted([*(_EXAMPLES / "core").glob("*.py"), *(_EXAMPLES / "evals").glob("*.py")])
+_STORAGE = sorted((_EXAMPLES / "storage").glob("*.py"))
 
 
 @pytest.mark.parametrize("script", _RUNNABLE, ids=lambda s: f"{s.parent.name}/{s.name}")
 def test_example_runs(script: Path) -> None:
+    runpy.run_path(str(script), run_name="__main__")
+
+
+@pytest.mark.parametrize("script", _STORAGE, ids=lambda s: f"{s.parent.name}/{s.name}")
+def test_storage_example_runs(script: Path) -> None:
+    pytest.importorskip("yaml")  # the loader's default parser (the [storage] extra)
     runpy.run_path(str(script), run_name="__main__")

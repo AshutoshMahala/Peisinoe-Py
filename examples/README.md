@@ -15,6 +15,15 @@ python examples/evals/dataset.py           # cross rows over variants, aggregate
 python examples/evals/coverage_exclude.py  # branch coverage + excluding invalid combos
 ```
 
+**Storage** (needs the `[storage]` extra — the loader's YAML parser — but no model):
+
+```bash
+python examples/storage/readme_as_a_prompt.py  # this README as a .prompt package: load by
+                                               # name, document vs chat, branch = identity
+```
+
+See [storage/README.md](storage/README.md) for what the package demonstrates.
+
 ## Run against a real model — needs a dependency/service
 
 Reference adapters for the three integration modes. **Not** part of the package

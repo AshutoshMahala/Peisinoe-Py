@@ -1,0 +1,12 @@
+name: when_to_use
+params:
+  mode:
+    default: use_it
+sections:
+  - name: body
+    type: Select
+    on: mode
+    cases:
+      use_it:   "use/when.md"
+      wont_use: "won/wont.md"
+    default: use_it

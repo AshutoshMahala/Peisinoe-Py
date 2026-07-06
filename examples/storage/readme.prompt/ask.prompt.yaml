@@ -1,0 +1,12 @@
+name: ask
+parts:                        # a chat feed: the README as system context + a user question
+  - name: context
+    role: system
+    unit: readme
+    bind:
+      mode: "{{mode}}"
+  - name: question
+    role: user
+    unit: question
+    bind:
+      question: "{{question}}"

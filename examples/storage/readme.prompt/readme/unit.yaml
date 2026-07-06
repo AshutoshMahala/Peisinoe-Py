@@ -1,0 +1,23 @@
+name: readme
+params:
+  mode:
+    default: use_it
+  audience:
+    default: developers
+sections:                     # the README is ONE document: ordered content sections
+  - name: title
+    unit: title_section
+  - name: note
+    unit: audience_note
+    bind:
+      audience: "{{audience}}"
+  - name: problem
+    unit: problem_statement
+  - name: principles
+    unit: principles_section
+  - name: use_case
+    unit: docs_section
+    bind:
+      mode: "{{mode}}"
+  - name: install
+    unit: install_code

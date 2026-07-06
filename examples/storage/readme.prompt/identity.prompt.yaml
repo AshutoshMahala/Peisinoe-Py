@@ -1,0 +1,6 @@
+name: identity
+parts:                        # ONE role-less message: the whole document
+  - name: readme
+    unit: readme
+    bind:
+      mode: "{{mode}}"
