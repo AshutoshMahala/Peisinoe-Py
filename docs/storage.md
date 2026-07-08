@@ -16,12 +16,12 @@ Opt-in: `pip install -e ".[storage]"` (adds a YAML parser) or bring your own wit
 
 ## Getting started
 
-A **package** is a `.prompt` folder holding **assemblies** (`*.prompt.yaml`) and
+A **package** is a `.prompt` folder holding **assemblies** (`*.assembly.yaml`) and
 **units** (files/folders):
 
 ```text
 support.prompt/
-├── triage.prompt.yaml       # an assembly, named "triage"
+├── triage.assembly.yaml       # an assembly, named "triage"
 ├── system/unit.yaml         # a unit, named "system"
 └── user_message.md          # a unit, named "user_message"
 ```
@@ -79,7 +79,7 @@ Hello {{name}}, priority help for the {{tier}} tier.
 
 ### Assemblies — one deployable prompt
 
-An **assembly** (`<name>.prompt.yaml`) is one deployable prompt (a call to a
+An **assembly** (`<name>.assembly.yaml`) is one deployable prompt (a call to a
 model): an ordered list of **parts**, each a `{ name, unit, bind?, role?,
 markers? }`. The part `name` is just an **identifier**; `role` is a *separate,
 optional* label — the message role. Roles are an **extensible enum**: the base set
@@ -124,7 +124,7 @@ together and its units are shared *within* it. Put **related** prompts (that sha
 units) in one `.prompt` folder; put **unrelated** ones in **separate** `.prompt`
 folders under a workspace of your choosing.
 
-Discovery inside a package: `*.prompt.yaml` → assemblies; `.md` files and folders
+Discovery inside a package: `*.assembly.yaml` → assemblies; `.md` files and folders
 with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
 `index.yaml` are skipped.
 
@@ -185,7 +185,7 @@ section and in an assembly part — a flat `unit:`.
 ### Wire an assembly
 
 ```yaml
-# support.prompt/triage.prompt.yaml
+# support.prompt/triage.assembly.yaml
 name: triage
 parts:
   - name: system

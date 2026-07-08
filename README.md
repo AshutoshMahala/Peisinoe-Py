@@ -51,7 +51,7 @@ wire up paths:
 
 ```text
 support.prompt/              # a package (a ".prompt" folder)
-├── triage.prompt.yaml       # an assembly: named parts wired to units
+├── triage.assembly.yaml       # an assembly: named parts wired to units
 ├── system/unit.yaml         # a unit: params + sections (Select, Child, …)
 └── user_message.md          # a unit: a bare Markdown file *is* a unit
 ```
@@ -112,7 +112,7 @@ it returns.
 - **[Core](docs/core.md)** — composition and the identity model (typed parts,
   `structure_hash` / `instance_hash`, branching, redaction).
 - **[Storage](docs/storage.md)** — author prompts as `.prompt` folders and load
-  them by name (`unit.yaml` / `*.prompt.yaml`, params, imports).
+  them by name (`unit.yaml` / `*.assembly.yaml`, params, imports).
 - **[Evals](docs/evals.md)** — targeting by tags, coverage, datasets, scoring.
 - **[examples/](examples/)** — runnable scripts: zero-setup library demos
   (`core/`, `evals/`) and real-model integrations (`integrations/`).

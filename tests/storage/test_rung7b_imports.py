@@ -35,7 +35,7 @@ def _make_consumer(root: Path, version: str, from_path: str = "../_lib.prompt") 
         f"    unit: disclaimer\n"
         f'    version: "{version}"\n'
     )
-    (app / "main.prompt.yaml").write_text(
+    (app / "main.assembly.yaml").write_text(
         "parts:\n  - name: system\n    unit: Disclaimer\n    bind:\n      region: \"{{region}}\"\n"
     )
     return app

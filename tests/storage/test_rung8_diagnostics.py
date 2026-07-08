@@ -49,7 +49,7 @@ def test_bind_coverage_is_delegated_to_core(tmp_path: Path) -> None:
     pkg = tmp_path / "d.prompt"
     pkg.mkdir()
     (pkg / "u.md").write_text("Hi {{name}}.")  # unit 'u' requires 'name'
-    (pkg / "a.prompt.yaml").write_text("parts:\n  - name: system\n    unit: u\n    bind: {}\n")
+    (pkg / "a.assembly.yaml").write_text("parts:\n  - name: system\n    unit: u\n    bind: {}\n")
     with pytest.raises(PeisinoeError):
         load(pkg)["a"]
 
@@ -61,10 +61,10 @@ def test_malformed_yaml_is_a_coded_manifest_error(tmp_path: Path) -> None:
 
     pkg = tmp_path / "d.prompt"
     pkg.mkdir()
-    (pkg / "a.prompt.yaml").write_text("{invalid yaml\n")
+    (pkg / "a.assembly.yaml").write_text("{invalid yaml\n")
     with pytest.raises(E.ManifestError) as exc:
         load(pkg)["a"]
-    assert "a.prompt.yaml" in str(exc.value)
+    assert "a.assembly.yaml" in str(exc.value)
 
 
 def test_malformed_unit_yaml_is_a_coded_manifest_error(tmp_path: Path) -> None:

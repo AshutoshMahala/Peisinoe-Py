@@ -131,7 +131,7 @@ next to your script (the `.prompt` suffix marks it as a package):
 
 ```text
 support.prompt/
-├── triage.prompt.yaml
+├── triage.assembly.yaml
 ├── system/
 │   ├── unit.yaml
 │   └── tiers/
@@ -185,7 +185,7 @@ Offer priority help. Always mention escalation.
 {{question}}
 ```
 
-`triage.prompt.yaml` — the assembly. A part's `name` is its identifier; `role`
+`triage.assembly.yaml` — the assembly. A part's `name` is its identifier; `role`
 is a separate, *optional* label (leave it off for a role-less message — a plain
 document):
 

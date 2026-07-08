@@ -1,6 +1,6 @@
 """Rung 7 — the package: ``load(.prompt folder)`` → assemblies over a unit pool.
 
-Discovers ``*.prompt.yaml`` assemblies and units by name; ``child:``/part refs
+Discovers ``*.assembly.yaml`` assemblies and units by name; ``child:``/part refs
 resolve against the pool (lazy, memoized, cycle-detected). Two assemblies share the
 same unit objects; each assembly hashes identical to a hand-built twin.
 """
@@ -84,7 +84,7 @@ def test_child_resolves_and_renders() -> None:
 def test_unit_not_found(tmp_path: Path) -> None:
     pkg_dir = tmp_path / "bad.prompt"
     pkg_dir.mkdir()
-    (pkg_dir / "a.prompt.yaml").write_text(
+    (pkg_dir / "a.assembly.yaml").write_text(
         "parts:\n  - name: system\n    unit: nope\n    bind: {}\n"
     )
     with pytest.raises(UnitNotFound):

@@ -1,6 +1,6 @@
 """Load a ``.prompt`` folder (a package): assemblies + a unit index (§19).
 
-A package is a ``*.prompt`` folder. Assemblies are ``*.prompt.yaml`` files (name =
+A package is a ``*.prompt`` folder. Assemblies are ``*.assembly.yaml`` files (name =
 stem); units are ``.md`` files and folders with ``unit.yaml``/``index.md`` (§18),
 indexed by name (unique). ``pkg[name]`` → an ``Assembly``; ``pkg.unit(name)`` → a
 ``Unit``. Units are built lazily and memoized; ``child:``/part unit references resolve
@@ -29,7 +29,9 @@ from .manifest import build_bind
 from .parse import Parser, parse_file
 from .unit_loader import load_unit
 
-_ASSEMBLY_SUFFIX = ".prompt.yaml"
+# Not "*.prompt.yml/yaml": GitHub Models auto-detects that pattern repo-wide and
+# would mis-parse our manifests (ToolingSurvey §2).
+_ASSEMBLY_SUFFIX = ".assembly.yaml"
 _ASSEMBLY_KEYS = {"name", "parts", "params", "markers"}  # imports live in index.yaml
 _INDEX_KEYS = {"name", "imports", "roles"}
 _PART_KEYS = {"name", "unit", "bind", "role", "markers"}  # a slot
@@ -196,7 +198,7 @@ class Package:
         return self.assembly(name)
 
     def assembly(self, name: str) -> Assembly:
-        """The assembly named ``name`` (the ``<name>.prompt.yaml`` file's stem)."""
+        """The assembly named ``name`` (the ``<name>.assembly.yaml`` file's stem)."""
         if name in self._assembly_cache:
             return self._assembly_cache[name]
         if name not in self._assembly_paths:

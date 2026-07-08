@@ -21,9 +21,9 @@ python examples/storage/readme_as_a_prompt.py
   - folders with **`unit.yaml`** (`docs_section/` — a `Select` branch;
     `readme/` — composition via flat `unit:` references + `bind`).
 - **One content, two deployments**:
-  - `identity.prompt.yaml` — a **role-less document**: one message, the whole
+  - `identity.assembly.yaml` — a **role-less document**: one message, the whole
     README (a prompt doesn't have to be a chat),
-  - `ask.prompt.yaml` — a **chat feed**: the same `readme` unit as the `system`
+  - `ask.assembly.yaml` — a **chat feed**: the same `readme` unit as the `system`
     context plus a `user` question (roles are optional labels on parts).
 - **Branch = identity**: the `mode` param picks "when to use" vs "when *not* to
   use"; the two resolutions get **different `structure_hash`es** — each variant is
@@ -35,8 +35,8 @@ python examples/storage/readme_as_a_prompt.py
 
 ```text
 readme.prompt/
-├── identity.prompt.yaml     # assembly: the document (one role-less message)
-├── ask.prompt.yaml          # assembly: chat (system context + user question)
+├── identity.assembly.yaml     # assembly: the document (one role-less message)
+├── ask.assembly.yaml          # assembly: chat (system context + user question)
 ├── readme/unit.yaml         # the document: 5 ordered sections, composed by name
 ├── docs_section/unit.yaml   # a Select: use/when.md vs won/wont.md, on `mode`
 ├── audience_note.md         # front-matter params + scoped substitution

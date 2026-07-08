@@ -19,7 +19,7 @@ def _pkg(root: Path, assembly_role: str | None = None, index: str | None = None)
     pkg.mkdir()
     (pkg / "u.md").write_text("hi")
     role_line = f"    role: {assembly_role}\n" if assembly_role is not None else ""
-    (pkg / "a.prompt.yaml").write_text(f"parts:\n  - name: p\n{role_line}    unit: u\n")
+    (pkg / "a.assembly.yaml").write_text(f"parts:\n  - name: p\n{role_line}    unit: u\n")
     if index is not None:
         (pkg / "index.yaml").write_text(index)
     return pkg

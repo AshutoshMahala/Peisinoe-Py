@@ -23,7 +23,7 @@ def _pkg(tmp_path: Path) -> Path:
     (pkg / "greet.md").write_text(
         "---\nparams:\n  mode:\n    default: fast\nmarkers:\n  owner: team-x\n---\nmode={{mode}}"
     )
-    (pkg / "a.prompt.yaml").write_text(
+    (pkg / "a.assembly.yaml").write_text(
         "params:\n"
         "  mode:\n"
         "    default: fast\n"
@@ -61,7 +61,7 @@ def test_marker_must_be_scalar(tmp_path: Path) -> None:
     pkg = tmp_path / "m.prompt"
     pkg.mkdir()
     (pkg / "u.md").write_text("hi")
-    (pkg / "a.prompt.yaml").write_text(
+    (pkg / "a.assembly.yaml").write_text(
         "parts:\n  - name: p\n    unit: u\n    markers:\n      bad: [1, 2]\n"
     )
     from peisinoe_tools.storage.errors import ManifestError
@@ -82,7 +82,7 @@ def test_invalid_part_name_rejected(tmp_path: Path) -> None:
     pkg = tmp_path / "o.prompt"
     pkg.mkdir()
     (pkg / "u.md").write_text("hi")
-    (pkg / "a.prompt.yaml").write_text('parts:\n  - name: "has space"\n    unit: u\n')
+    (pkg / "a.assembly.yaml").write_text('parts:\n  - name: "has space"\n    unit: u\n')
     with pytest.raises(InvalidName):
         load(pkg)["a"]
 
@@ -102,7 +102,7 @@ def test_dotted_names_allowed(tmp_path: Path) -> None:
     pkg.mkdir()
     (pkg / "u.md").write_text("hi")
     (pkg / "index.yaml").write_text("roles: [functions.get_weather]\n")
-    (pkg / "a.prompt.yaml").write_text(
+    (pkg / "a.assembly.yaml").write_text(
         "parts:\n  - name: p\n    role: functions.get_weather\n    unit: u\n"
     )
     assert load(pkg)["a"].messages[0].role == "functions.get_weather"
@@ -113,7 +113,7 @@ def test_int_marker_key_rejected(tmp_path: Path) -> None:
     pkg = tmp_path / "k.prompt"
     pkg.mkdir()
     (pkg / "u.md").write_text("hi")
-    (pkg / "a.prompt.yaml").write_text(
+    (pkg / "a.assembly.yaml").write_text(
         "parts:\n  - name: p\n    unit: u\n    markers:\n      1: x\n"
     )
     from peisinoe_tools.storage.errors import ManifestError
@@ -128,7 +128,7 @@ def test_unreferenced_assembly_param_rejected(tmp_path: Path) -> None:
     pkg = tmp_path / "r.prompt"
     pkg.mkdir()
     (pkg / "u.md").write_text("hi {{mode}}")
-    (pkg / "a.prompt.yaml").write_text(
+    (pkg / "a.assembly.yaml").write_text(
         "params:\n  moed:\n    default: fast\n"  # typo'd declaration
         "parts:\n  - name: p\n    unit: u\n    bind:\n      mode: \"{{mode}}\"\n"
     )
@@ -141,3 +141,4 @@ def test_unreferenced_assembly_param_rejected(tmp_path: Path) -> None:
 def test_front_matter_markers_on_bare_unit(tmp_path: Path) -> None:
     (tmp_path / "u.md").write_text("---\nmarkers:\n  note: keep\n---\nHi.")
     assert dict(load_unit(tmp_path / "u.md").markers) == {"note": "keep"}
+
