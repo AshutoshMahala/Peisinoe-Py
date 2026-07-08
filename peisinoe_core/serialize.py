@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
+from types import MappingProxyType
 
 from .content import Blob, Content, Input, Ref, Segment, Text, Value
 from .errors import SerializationError, UnknownKind
@@ -250,16 +251,19 @@ def _param_from_dict(d: object) -> Param:
     return Param(_str(d, "name"), default=parsed, sensitive=bool(d.get("sensitive", False)))
 
 
-def _markers_from_dict(d: Mapping[str, object]) -> dict[str, str | int | bool]:
-    raw = d.get("markers", {})
+def _marker_map(raw: object, what: str) -> dict[str, str | int | bool]:
     if not isinstance(raw, Mapping):
-        raise SerializationError("markers must be an object")
+        raise SerializationError(f"{what} must be an object")
     out: dict[str, str | int | bool] = {}
     for key, value in raw.items():
-        if not isinstance(key, str) or not isinstance(value, (str, int, bool)):
-            raise SerializationError("markers must map str -> str|int|bool")
+        if not isinstance(key, str) or not isinstance(value, str | int | bool):
+            raise SerializationError(f"{what} must map str -> str|int|bool")
         out[key] = value
     return out
+
+
+def _markers_from_dict(d: Mapping[str, object]) -> dict[str, str | int | bool]:
+    return _marker_map(d.get("markers", {}), "markers")
 
 
 # --- Unit / Assembly --------------------------------------------------------
@@ -474,6 +478,11 @@ def resolved_to_dict(rp: ResolvedPrompt) -> dict[str, object]:
         "inputs": {k: _value_to_dict(v) for k, v in rp.inputs.items()},
         "tags": sorted(rp.tags),
         "messages": [[role, _rnode_to_dict(root)] for role, root in rp.messages],
+        **(
+            {"message_markers": [dict(m) for m in rp.message_markers]}
+            if any(rp.message_markers)
+            else {}
+        ),
     }
 
 
@@ -502,10 +511,19 @@ def resolved_from_dict(d: Mapping[str, object]) -> ResolvedPrompt:
     sel: dict[str, str | list[str]] = {}
     for k, v in selections.items():
         sel[str(k)] = [str(x) for x in v] if isinstance(v, list) else str(v)  # list = Arrange keys
+    raw_markers = d.get("message_markers")
+    message_markers: tuple[Mapping[str, str | int | bool], ...] | None = None
+    if raw_markers is not None:
+        if not isinstance(raw_markers, list) or len(raw_markers) != len(messages):
+            raise SerializationError("message_markers must be a list matching messages")
+        message_markers = tuple(
+            MappingProxyType(_marker_map(m, "message_markers entry")) for m in raw_markers
+        )
     return ResolvedPrompt(
         _str(d, "name"),
         tuple(messages),
         sel,
         {str(k): _value_from_dict(v) for k, v in inputs.items()},
         frozenset(_tags(d)),
+        message_markers=message_markers,
     )

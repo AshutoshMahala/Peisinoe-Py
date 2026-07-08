@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .canonical import canonical_encode
@@ -133,6 +134,8 @@ class RUnit:
     def inst(self) -> object:
         return {"unit": [self.name, self.joiner, [c.inst() for c in self.children]]}
 
+
+_EMPTY_MARKERS: Mapping[str, str | int | bool] = MappingProxyType({})
 
 RLeaf = RText | RBlob | RRef
 RNode = RText | RBlob | RRef | RInput | RUnit
@@ -463,10 +466,9 @@ def resolve_assembly(
     }
     unwrapped, wrapped = _unwrap_sensitive(inputs)
     checked = _validate_inputs(allowed, required, unwrapped, assembly.name)
-    for name in referenced - set(checked):  # fill assembly-level defaults
-        default = declared[name].default
-        assert default is not None  # required-set arithmetic guarantees this
-        checked[name] = default
+    for name, param in declared.items():  # fill assembly-level defaults
+        if param.default is not None and name in referenced and name not in checked:
+            checked[name] = param.default
 
     if observer is not None:
         observer.on_event(ResolveBegan(name=assembly.name, input_names=tuple(sorted(checked))))
@@ -535,9 +537,13 @@ class ResolvedPrompt:
         self.selections = selections
         self.inputs = inputs
         self.tags = tags  # opaque labels reachable in this resolution (never hashed)
-        # per-message opaque markers (never hashed); ride through to materialize
+        # per-message opaque markers (never hashed); ride through to materialize.
+        # Defaults are frozen so unit-path and assembly-path messages are equally
+        # immutable (MessageSpec markers are already MappingProxyType).
         self.message_markers: tuple[Mapping[str, str | int | bool], ...] = (
-            message_markers if message_markers is not None else tuple({} for _ in messages)
+            message_markers
+            if message_markers is not None
+            else tuple(_EMPTY_MARKERS for _ in messages)
         )
 
     @cached_property

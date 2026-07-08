@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from peisinoe_core import Assembly, MessageSpec, Unit
+from peisinoe_core.templating import extract_placeholders
 
 from .coerce import as_str_list, build_markers, build_params, check_name, require_str
 from .errors import (
@@ -223,6 +224,21 @@ class Package:
             raise ManifestError(f"{path.name} 'parts' must be a non-empty list", path=str(path))
         messages = tuple(self._build_part(part, path) for part in parts)
         params = build_params(data.get("params") or {})
+        if params:
+            # An assembly's inputs are INFERRED from binds; params only annotate
+            # them — a declared param no bind references is an authoring mistake.
+            referenced: set[str] = set()
+            for m in messages:
+                for expr in m.bind.values():
+                    if isinstance(expr, str):
+                        referenced.update(extract_placeholders(expr))
+            unused = sorted(p.name for p in params if p.name not in referenced)
+            if unused:
+                raise ManifestError(
+                    f"{path.name}: params {unused} are not referenced by any part bind — "
+                    f"assembly inputs are inferred from binds; params only annotate them",
+                    path=str(path),
+                )
         raw_markers = data.get("markers")
         markers = build_markers(raw_markers, path.name) if raw_markers is not None else None
         return Assembly(name, messages, params=params, markers=markers)

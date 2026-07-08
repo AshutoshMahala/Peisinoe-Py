@@ -20,6 +20,7 @@ from .errors import (
     BuildValidationError,
     DuplicateParam,
     DuplicateSection,
+    InvalidMarker,
     PeisinoeError,
     UndeclaredPlaceholder,
     name_hint,
@@ -56,10 +57,12 @@ Markers = Mapping[str, MarkerValue]
 
 
 def _freeze_markers(markers: Markers | None, who: str) -> Markers:
+    # Twin of peisinoe_tools.storage.coerce.build_markers (the loader pre-validates
+    # for friendlier errors; this is the core's own invariant) — change both together.
     out: dict[str, MarkerValue] = {}
     for key, value in dict(markers or {}).items():
         if not isinstance(key, str) or not isinstance(value, str | int | bool):
-            raise ValueError(f"{who}: markers must map str -> str|int|bool")
+            raise InvalidMarker(f"{who}: markers must map str -> str|int|bool")
         out[key] = value
     return MappingProxyType(out)
 

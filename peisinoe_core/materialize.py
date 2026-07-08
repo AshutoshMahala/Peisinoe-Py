@@ -10,7 +10,8 @@ hash** — identity is fixed at resolve time.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .content import Blob, Ref, Segment, Text
@@ -63,13 +64,16 @@ class Deferred:
 Part = Text | Blob | Deferred
 
 
+_EMPTY_MESSAGE_MARKERS: Mapping[str, str | int | bool] = MappingProxyType({})
+
+
 @dataclass(frozen=True)
 class Message:
     role: str | None
     parts: tuple[Part, ...]
     # opaque per-message markers from the MessageSpec (never hashed, never
     # interpreted by the core) — a metadata channel for BYO adapters/tooling
-    markers: Mapping[str, str | int | bool] = field(default_factory=dict)
+    markers: Mapping[str, str | int | bool] = _EMPTY_MESSAGE_MARKERS
 
 
 class _Renderer:

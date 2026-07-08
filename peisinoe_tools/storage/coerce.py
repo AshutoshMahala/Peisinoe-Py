@@ -33,7 +33,8 @@ def build_markers(spec: object, who: str) -> dict[str, str | int | bool]:
 
     Peisinoe defines no marker vocabulary; values are str/int/bool and pass
     through untouched to core objects (and, for slots, to materialized
-    ``Message.markers``) for BYO adapters/tooling to read.
+    ``Message.markers``) for BYO adapters/tooling to read. Twin of the core's
+    ``peisinoe_core.unit._freeze_markers`` invariant — change both together.
     """
     if not isinstance(spec, dict):
         raise ManifestError(f"{who} 'markers' must be a mapping")

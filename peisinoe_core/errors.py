@@ -67,6 +67,7 @@ class Primary(StrEnum):
     FINGERPRINT = "Fingerprint"
     KIND = "Kind"
     DATA = "Data"
+    MARKER = "Marker"
 
 
 # Project-specific sequence (031-897 range has no reserved names in WDP §6).
@@ -160,6 +161,12 @@ class UnknownCaseDefault(BuildError):
     primary = Primary.DEFAULT
     sequence = Sequence.NOT_FOUND
     _summary = "a Select default names a case that does not exist"
+
+
+class InvalidMarker(BuildError):
+    primary = Primary.MARKER
+    sequence = Sequence.INVALID
+    _summary = "markers must map str -> str|int|bool"
 
 
 class CircularUnit(BuildError):

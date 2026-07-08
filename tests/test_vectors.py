@@ -84,6 +84,22 @@ def _vector_assembly() -> Assembly:
     )
 
 
+def _vector_assembly_with_params() -> Assembly:
+    # Locks the NEW hash shape: an assembly whose payload includes "params"
+    # (omit-when-empty keeps assembly_full_version above byte-identical).
+    return Assembly(
+        "support",
+        messages=(
+            MessageSpec(
+                "system",
+                _vector_unit(),
+                bind={"tier": "{{tier}}", "name": "{{name}}", "img": "{{img}}"},
+            ),
+        ),
+        params=(Param("tier", default="free"),),
+    )
+
+
 def compute_vectors() -> dict[str, object]:
     encoding = [{"value": v, "hex": canonical_encode(v).hex()} for v in _ENCODING_VALUES]
     content_shas = {
@@ -113,6 +129,7 @@ def compute_vectors() -> dict[str, object]:
         "content_shas": content_shas,
         "unit_full_version": unit.full_version(),
         "assembly_full_version": _vector_assembly().full_version(),
+        "assembly_with_params_full_version": _vector_assembly_with_params().full_version(),
         "resolve": resolve,
         "opaque_redaction": opaque_redaction,
     }

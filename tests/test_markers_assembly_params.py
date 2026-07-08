@@ -124,6 +124,40 @@ def test_markers_round_trip_serialization() -> None:
     assert back.resolve({}).materialize_text() == "mode=fast"
 
 
-def test_bad_marker_values_rejected() -> None:
-    with pytest.raises(ValueError):
+def test_bad_marker_values_rejected_with_coded_error() -> None:
+    with pytest.raises(p.errors.InvalidMarker) as exc:
         p.Unit("u", markers={"x": [1, 2]})  # type: ignore[dict-item]
+    assert exc.value.diagnostic is not None
+    assert str(exc.value.diagnostic.code).startswith("peisinoe:E.Build.Marker.")
+
+
+def test_resolved_serialization_round_trips_markers() -> None:
+    # The compiled artifact must carry slot markers — an adapter materializing
+    # from a serialized ResolvedPrompt gets the same Message.markers.
+    from peisinoe_core.resolve import ResolvedPrompt
+    from peisinoe_core.serialize import resolved_to_dict
+
+    asm = p.Assembly(
+        "a",
+        (p.MessageSpec("system", _unit(), {"mode": "{{mode}}"}, markers={"cache": "breakpoint"}),),
+    )
+    r = asm.resolve({"mode": "fast"})
+    back = ResolvedPrompt.from_dict(resolved_to_dict(r))
+    assert back.structure_hash == r.structure_hash
+    assert back.instance_hash == r.instance_hash
+    [msg] = back.materialize()
+    assert dict(msg.markers) == {"cache": "breakpoint"}
+    # markerless prompts keep the legacy artifact shape (key omitted)
+    plain = _unit().resolve({})
+    assert "message_markers" not in resolved_to_dict(plain)
+    [plain_msg] = ResolvedPrompt.from_dict(resolved_to_dict(plain)).materialize()
+    assert dict(plain_msg.markers) == {}
+
+
+def test_message_markers_are_immutable_on_both_paths() -> None:
+    [unit_msg] = _unit().resolve({}).materialize()
+    asm = p.Assembly("a", (p.MessageSpec("system", _unit(), {"mode": "x"}, markers={"k": 1}),))
+    [asm_msg] = asm.resolve({}).materialize()
+    for msg in (unit_msg, asm_msg):
+        with pytest.raises(TypeError):
+            msg.markers["boom"] = "no"  # type: ignore[index]
