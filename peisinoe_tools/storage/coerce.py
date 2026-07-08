@@ -8,9 +8,45 @@ ambiguous bool case loudly rather than mis-coercing it.
 
 from __future__ import annotations
 
+import re
+
 from peisinoe_core import Param, Scalar
 
-from .errors import ManifestError
+from .errors import InvalidName, ManifestError
+
+#: Lexical rule for unit/assembly names, part names, and roles (§4b round 3).
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\Z")
+
+
+def check_name(value: str, what: str) -> str:
+    """Enforce the name/label lexical rule; returns the value for chaining."""
+    if not NAME_RE.match(value):
+        raise InvalidName(
+            f"{what} {value!r} is invalid: must match [A-Za-z_][A-Za-z0-9_.-]* "
+            f"(no spaces; starts with a letter or underscore)"
+        )
+    return value
+
+
+def build_markers(spec: object, who: str) -> dict[str, str | int | bool]:
+    """A ``markers:`` mapping — opaque key -> scalar metadata (never hashed).
+
+    Peisinoe defines no marker vocabulary; values are str/int/bool and pass
+    through untouched to core objects (and, for slots, to materialized
+    ``Message.markers``) for BYO adapters/tooling to read.
+    """
+    if not isinstance(spec, dict):
+        raise ManifestError(f"{who} 'markers' must be a mapping")
+    out: dict[str, str | int | bool] = {}
+    for raw_key, value in spec.items():
+        key = require_str(raw_key, f"{who} marker key")
+        if not isinstance(value, str | int | bool):
+            raise ManifestError(
+                f"{who} marker {key!r} must be a scalar (str/int/bool), "
+                f"got {type(value).__name__}"
+            )
+        out[key] = value
+    return out
 
 
 def coerce_default(value: object, type_name: str, param: str) -> Scalar:

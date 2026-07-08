@@ -14,7 +14,7 @@ from pathlib import Path
 
 from peisinoe_core import Assembly, MessageSpec, Unit
 
-from .coerce import as_str_list, require_str
+from .coerce import as_str_list, build_markers, build_params, check_name, require_str
 from .errors import (
     CircularReference,
     DuplicateUnit,
@@ -29,11 +29,11 @@ from .parse import Parser, parse_file
 from .unit_loader import load_unit
 
 _ASSEMBLY_SUFFIX = ".prompt.yaml"
-_ASSEMBLY_KEYS = {"name", "parts"}  # assembly-level params arrive later; imports live in index.yaml
+_ASSEMBLY_KEYS = {"name", "parts", "params", "markers"}  # imports live in index.yaml
 _INDEX_KEYS = {"name", "imports", "roles"}
-_PART_KEYS = {"name", "unit", "bind", "role"}  # a slot: identifier + unit ref + optional role
+_PART_KEYS = {"name", "unit", "bind", "role", "markers"}  # a slot
 #: Always-valid roles; a package extends this via ``index.yaml`` ``roles:`` (§4.4).
-_BASE_ROLES = frozenset({"system", "user", "assistant", "tool"})
+_BASE_ROLES = frozenset({"system", "developer", "user", "assistant", "tool"})
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,7 @@ class Package:
                 self._add_unit(name, entry)
 
     def _add_unit(self, name: str, path: Path) -> None:
+        check_name(name, "unit name")
         if name in self._unit_paths:
             raise DuplicateUnit(f"two units named {name!r} in package {self._folder.name!r}")
         self._unit_paths[name] = path
@@ -117,7 +118,10 @@ class Package:
             self._name = require_str(raw_name, "index.yaml 'name'")
         raw_roles = data.get("roles")
         if raw_roles is not None:
-            self._roles |= set(as_str_list(raw_roles, "index.yaml 'roles'"))
+            extensions = as_str_list(raw_roles, "index.yaml 'roles'")
+            for role in extensions:
+                check_name(role, "role")
+            self._roles |= set(extensions)
         self._imports = self._parse_imports(data.get("imports") or {})
 
     def _parse_imports(self, spec: object) -> dict[str, _Import]:
@@ -213,11 +217,15 @@ class Package:
             )
         raw_name = data.get("name")
         name = require_str(raw_name, f"{path.name} 'name'") if raw_name is not None else key
+        check_name(name, "assembly name")
         parts = data.get("parts")
         if not isinstance(parts, list) or not parts:
             raise ManifestError(f"{path.name} 'parts' must be a non-empty list", path=str(path))
         messages = tuple(self._build_part(part, path) for part in parts)
-        return Assembly(name, messages)
+        params = build_params(data.get("params") or {})
+        raw_markers = data.get("markers")
+        markers = build_markers(raw_markers, path.name) if raw_markers is not None else None
+        return Assembly(name, messages, params=params, markers=markers)
 
     def _build_part(self, spec: object, path: Path) -> MessageSpec:
         if not isinstance(spec, dict):
@@ -230,8 +238,11 @@ class Package:
                 path=str(path),
             )
         name = require_str(spec.get("name"), f"{path.name} part 'name'")  # identifier, not a role
+        check_name(name, "part name")
         uref = require_str(spec.get("unit"), f"{path.name} part 'unit'")
         bind = build_bind(spec.get("bind", {}), f"part {name!r}")
+        raw_markers = spec.get("markers")
+        markers = build_markers(raw_markers, f"part {name!r}") if raw_markers is not None else None
         raw_role = spec.get("role")
         role = require_str(raw_role, f"{path.name} part 'role'") if raw_role is not None else None
         if role is not None and role not in self._roles:
@@ -241,4 +252,4 @@ class Package:
                 path=str(path),
             )
         # The core validates bind coverage; role is an optional label from the vocabulary (§4.4).
-        return MessageSpec(role, self.unit(uref), bind)
+        return MessageSpec(role, self.unit(uref), bind, markers=markers)

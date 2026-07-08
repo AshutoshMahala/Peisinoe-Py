@@ -449,21 +449,35 @@ def resolve_unit(
 def resolve_assembly(
     assembly: Assembly, inputs: Mapping[str, object], *, observer: Observer | None = None
 ) -> ResolvedPrompt:
-    # Effective input names = those referenced by message binds.
+    # Effective input names = those referenced by message binds; assembly-level
+    # `params` may supply defaults/taint for them (binds swallow unit defaults).
     referenced: set[str] = set()
     for m in assembly.messages:
         for expr in m.bind.values():
             if isinstance(expr, str):
                 referenced.update(extract_placeholders(expr))
+    declared = {p.name: p for p in assembly.params}
+    allowed = referenced | set(declared)
+    required = {
+        n for n in referenced if not (n in declared and declared[n].default is not None)
+    }
     unwrapped, wrapped = _unwrap_sensitive(inputs)
-    # every referenced input is required (a bind placeholder with no value is unbound)
-    checked = _validate_inputs(referenced, referenced, unwrapped, assembly.name)
+    checked = _validate_inputs(allowed, required, unwrapped, assembly.name)
+    for name in referenced - set(checked):  # fill assembly-level defaults
+        default = declared[name].default
+        assert default is not None  # required-set arithmetic guarantees this
+        checked[name] = default
 
     if observer is not None:
         observer.on_event(ResolveBegan(name=assembly.name, input_names=tuple(sorted(checked))))
     r = _Resolver(observer)
     top: dict[str, ScopeValue] = {
-        name: _to_scope_value(value, name, name in wrapped) for name, value in checked.items()
+        name: _to_scope_value(
+            value,
+            name,
+            name in wrapped or (name in declared and declared[name].sensitive),
+        )
+        for name, value in checked.items()
     }
     messages: list[tuple[str | None, RUnit]] = []
     for i, m in enumerate(assembly.messages):
@@ -471,7 +485,12 @@ def resolve_assembly(
         cscope = r.child_scope(m.unit, m.bind, top, path)
         messages.append((m.role, r.resolve_unit(m.unit, cscope, path)))
     rp = ResolvedPrompt(
-        assembly.name, tuple(messages), dict(r.selections), dict(checked), frozenset(r.tags)
+        assembly.name,
+        tuple(messages),
+        dict(r.selections),
+        dict(checked),
+        frozenset(r.tags),
+        message_markers=tuple(m.markers for m in assembly.messages),
     )
     _emit_resolved(observer, rp)
     return rp
@@ -508,12 +527,18 @@ class ResolvedPrompt:
         selections: dict[str, str | list[str]],
         inputs: dict[str, Value],
         tags: frozenset[str] = frozenset(),
+        *,
+        message_markers: tuple[Mapping[str, str | int | bool], ...] | None = None,
     ) -> None:
         self.name = name
         self.messages = messages
         self.selections = selections
         self.inputs = inputs
         self.tags = tags  # opaque labels reachable in this resolution (never hashed)
+        # per-message opaque markers (never hashed); ride through to materialize
+        self.message_markers: tuple[Mapping[str, str | int | bool], ...] = (
+            message_markers if message_markers is not None else tuple({} for _ in messages)
+        )
 
     @cached_property
     def structure_hash(self) -> str:

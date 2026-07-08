@@ -26,7 +26,7 @@ from peisinoe_core import (
     Value,
 )
 
-from .coerce import as_str_list, build_params, require_str
+from .coerce import as_str_list, build_markers, build_params, check_name, require_str
 from .errors import ContentError, FileMissing, ManifestError, SectionKindError
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .markdown import media_type_for, read_parts
@@ -36,7 +36,7 @@ from .paths import safe_join
 #: Resolve a unit *name* to a built ``Unit`` (a package supplies this for ``child:``).
 UnitResolver = Callable[[str], Unit]
 
-_TOP_KEYS = {"name", "joiner", "params", "sections"}
+_TOP_KEYS = {"name", "joiner", "params", "sections", "markers"}
 _LEAF_KINDS = ("include", "text", "blob", "ref", "input")
 
 
@@ -53,11 +53,14 @@ def load_manifest_unit(
         raise ManifestError(f"unknown unit.yaml key(s): {sorted(unknown)}", path=str(manifest))
     raw_name = data.get("name")
     name = require_str(raw_name, "unit.yaml 'name'") if raw_name is not None else folder.name
+    check_name(name, "unit name")
     raw_joiner = data.get("joiner")
     joiner = require_str(raw_joiner, "unit.yaml 'joiner'") if raw_joiner is not None else "\n\n"
     params = build_params(data.get("params") or {})
+    raw_markers = data.get("markers")
+    markers = build_markers(raw_markers, "unit.yaml") if raw_markers is not None else None
     sections = _build_sections(data.get("sections"), folder, parse, resolve_ref)
-    return Unit(name, params=params, sections=sections, joiner=joiner)
+    return Unit(name, params=params, sections=sections, joiner=joiner, markers=markers)
 
 
 def build_bind(spec: object, who: str) -> dict[str, Value]:

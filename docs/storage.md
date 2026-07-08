@@ -80,12 +80,42 @@ Hello {{name}}, priority help for the {{tier}} tier.
 ### Assemblies — one deployable prompt
 
 An **assembly** (`<name>.prompt.yaml`) is one deployable prompt (a call to a
-model): an ordered list of **parts**, each a `{ name, unit, bind?, role? }`. The
-part `name` is just an **identifier**; `role` is a *separate, optional* label — the
-message role. Roles are an **extensible enum**: the base set is `system` / `user` /
-`assistant` / `tool`, and a package adds its own in `index.yaml` (`roles:`); a part
-with no `role` is a **role-less** message (a plain document). `load(...)[name]`
-returns a `peisinoe_core.Assembly`, ready to `.resolve(inputs).materialize()`.
+model): an ordered list of **parts**, each a `{ name, unit, bind?, role?,
+markers? }`. The part `name` is just an **identifier**; `role` is a *separate,
+optional* label — the message role. Roles are an **extensible enum**: the base set
+is `system` / `developer` / `user` / `assistant` / `tool`, and a package adds its
+own in `index.yaml` (`roles:`); a part with no `role` is a **role-less** message
+(a plain document). An assembly may declare `params:` (same schema as units) —
+but note the semantics: **an assembly's input set is always inferred from its
+binds; `params:` only annotates those inputs** (a `default` — needed because a
+bind like `mode: "{{mode}}"` re-exposes `mode` as required even when the unit
+declared a default — plus `sensitive` taint and `type` hints at the boundary the
+caller sees). It is never a signature declaration, and omitting it changes
+nothing. `load(...)[name]` returns a `peisinoe_core.Assembly`, ready to
+`.resolve(inputs).materialize()`.
+
+**Markers** — `markers:` on an assembly, a part, or a unit (front-matter or
+`unit.yaml`) is an opaque `key: scalar` metadata channel: **never hashed, never
+interpreted by Peisinoe**. Part markers ride through to the materialized
+`Message.markers`, so *your* adapter can act on them (e.g. the Anthropic example
+adapter maps `cache: breakpoint` to a `cache_control` block — that convention is
+the adapter's, not the library's). `tags` remain the separate, list-of-strings
+channel for eval targeting.
+
+**Names and roles** share one lexical rule: `[A-Za-z_][A-Za-z0-9_.-]*`
+(no spaces; dotted labels like `functions.get_weather` are fine).
+
+**Conventional labels** (non-normative — adapters translate to each wire):
+
+| Label | Convention | Typical adapter routing |
+|---|---|---|
+| `system` | standing instructions | Anthropic top-level `system`; OpenAI `developer`/`system` message; Gemini `systemInstruction` |
+| `developer` | app-author instructions (OpenAI hierarchy) | OpenAI `developer`; elsewhere → system-equivalent |
+| `user` / `assistant` | chat turns (incl. few-shot) | chat `messages` |
+| `tool` | tool results (authored examples) | provider tool-result shape |
+| `prompt` / `negative` | generation content / negative prompt | diffusion `prompt` / `negative_prompt` |
+| `references` | reference media | multi-reference channels (FLUX/Veo/Runway) |
+| `response_schema` | output JSON schema (authored, hashed) | provider config channel (`response_format` / `output_config.format` / `responseSchema`) |
 
 ### Packages and boundaries
 

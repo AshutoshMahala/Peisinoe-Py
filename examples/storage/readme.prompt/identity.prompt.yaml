@@ -1,4 +1,9 @@
 name: identity
+markers:
+  description: this project's README, as one role-less document
+params:                       # assembly defaults — binds otherwise swallow unit defaults
+  mode:
+    default: use_it
 parts:                        # ONE role-less message: the whole document
   - name: readme
     unit: readme

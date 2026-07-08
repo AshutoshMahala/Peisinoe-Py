@@ -18,11 +18,11 @@ from dataclasses import dataclass
 
 from peisinoe_core import Param
 
-from .coerce import build_params
+from .coerce import build_markers, build_params
 from .errors import FrontMatterError
 from .parse import Parser, resolve_parser
 
-_ALLOWED = {"name", "tags", "params"}
+_ALLOWED = {"name", "tags", "params", "markers"}
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,7 @@ class FrontMatter:
     name: str | None = None
     tags: tuple[str, ...] = ()
     params: tuple[Param, ...] | None = None  # None = not declared → infer from {{…}}
+    markers: dict[str, str | int | bool] | None = None  # opaque unit-level metadata
 
 
 def split_front_matter(raw: str) -> tuple[str | None, str]:
@@ -68,10 +69,12 @@ def parse_front_matter(front: str, parse: Parser | None) -> FrontMatter:
     if unknown:
         raise FrontMatterError(f"unknown front-matter key(s): {sorted(map(str, unknown))}")
     raw_params = data.get("params")
+    raw_markers = data.get("markers")
     return FrontMatter(
         name=_as_name(data.get("name")),
         tags=_as_tags(data.get("tags", [])),
         params=build_params(raw_params) if raw_params is not None else None,
+        markers=build_markers(raw_markers, "front-matter") if raw_markers is not None else None,
     )
 
 

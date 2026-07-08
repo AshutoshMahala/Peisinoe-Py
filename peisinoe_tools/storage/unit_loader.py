@@ -21,6 +21,7 @@ from pathlib import Path
 from peisinoe_core import Content, Param, Static, Text, Unit
 from peisinoe_core.templating import extract_placeholders
 
+from .coerce import check_name
 from .errors import BundleNotFound, FileMissing
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .manifest import UnitResolver, load_manifest_unit
@@ -68,12 +69,12 @@ def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> U
     front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
     parts = read_parts(body, root=file.parent)
-    name = fm.name or default_name
+    name = check_name(fm.name or default_name, "unit name")
     section = Static(name, *parts, tags=fm.tags)
     params: Sequence[Param | str] = (
         fm.params if fm.params is not None else _inferred_params(parts)
     )
-    return Unit(name, params=params, sections=(section,))
+    return Unit(name, params=params, sections=(section,), markers=fm.markers)
 
 
 def _inferred_params(parts: tuple[Content, ...]) -> tuple[str, ...]:

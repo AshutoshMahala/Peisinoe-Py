@@ -9,7 +9,8 @@ hash** — identity is fixed at resolve time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .content import Blob, Ref, Segment, Text
@@ -66,6 +67,9 @@ Part = Text | Blob | Deferred
 class Message:
     role: str | None
     parts: tuple[Part, ...]
+    # opaque per-message markers from the MessageSpec (never hashed, never
+    # interpreted by the core) — a metadata channel for BYO adapters/tooling
+    markers: Mapping[str, str | int | bool] = field(default_factory=dict)
 
 
 class _Renderer:
@@ -148,8 +152,8 @@ def materialize(
     src: ContentSource = source if source is not None else FileSource()  # type: ignore[assignment]
     renderer = _Renderer(policy, src, observer)
     messages = tuple(
-        Message(role, tuple(renderer.unit(root, role or "")))
-        for role, root in resolved.messages
+        Message(role, tuple(renderer.unit(root, role or "")), resolved.message_markers[i])
+        for i, (role, root) in enumerate(resolved.messages)
     )
     if observer is not None:
         observer.on_event(

@@ -27,6 +27,10 @@ def main() -> None:
     # 1) A role-less DOCUMENT: one message, the whole README. The `mode` param
     #    drives a Select (when-to-use vs when-not-to) — the branch IS the identity.
     doc = pkg["identity"]
+    print("assembly markers:", dict(doc.markers))  # opaque metadata; Peisinoe never reads it
+    # Assembly `params:` supply defaults that binds would otherwise swallow —
+    # so a defaults-only resolve works:
+    print("resolve({}) length:", len(doc.resolve({}).materialize_text()), "chars (mode=use_it)")
     hashes: dict[str, str] = {}
     for mode in ("use_it", "wont_use"):
         r = doc.resolve({"mode": mode})
@@ -47,11 +51,12 @@ def main() -> None:
     # 3) The SAME content deployed as a CHAT feed: README as system context,
     #    plus a user question. Roles are labels on assembly parts.
     chat = pkg["ask"]
-    msgs = chat.resolve({"mode": "use_it", "question": "When should I use Peisinoe?"})
+    msgs = chat.resolve({"question": "When should I use Peisinoe?"})  # mode defaults
     for message in msgs.materialize():
         text = "".join(part.text for part in message.parts if isinstance(part, p.Text))
         preview = text[:70].replace("\n", " ")
-        print(f"[{message.role}] {len(text):>5} chars | {preview}…")
+        mark = f" markers={dict(message.markers)}" if message.markers else ""
+        print(f"[{message.role}] {len(text):>5} chars{mark} | {preview}…")
 
 
 if __name__ == "__main__":

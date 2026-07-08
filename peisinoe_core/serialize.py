@@ -250,6 +250,18 @@ def _param_from_dict(d: object) -> Param:
     return Param(_str(d, "name"), default=parsed, sensitive=bool(d.get("sensitive", False)))
 
 
+def _markers_from_dict(d: Mapping[str, object]) -> dict[str, str | int | bool]:
+    raw = d.get("markers", {})
+    if not isinstance(raw, Mapping):
+        raise SerializationError("markers must be an object")
+    out: dict[str, str | int | bool] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not isinstance(value, (str, int, bool)):
+            raise SerializationError("markers must map str -> str|int|bool")
+        out[key] = value
+    return out
+
+
 # --- Unit / Assembly --------------------------------------------------------
 
 
@@ -261,6 +273,7 @@ def unit_to_dict(unit: Unit) -> dict[str, object]:
         "joiner": unit.joiner,
         "params": [_param_to_dict(p) for p in unit.params],
         "sections": [_section_to_dict(s) for s in unit.sections],
+        **({"markers": dict(unit.markers)} if unit.markers else {}),
     }
 
 
@@ -281,6 +294,7 @@ def unit_from_dict_inner(d: object) -> Unit:
         params=[_param_from_dict(p) for p in params],
         sections=[_section_from_dict(s) for s in sections],
         joiner=joiner,
+        markers=_markers_from_dict(d),
     )
 
 
@@ -307,9 +321,12 @@ def assembly_to_dict(asm: Assembly) -> dict[str, object]:
                 "role": m.role,
                 "unit": unit_to_dict(m.unit),
                 "bind": {k: _value_to_dict(v) for k, v in m.bind.items()},
+                **({"markers": dict(m.markers)} if m.markers else {}),
             }
             for m in asm.messages
         ],
+        **({"params": [_param_to_dict(p) for p in asm.params]} if asm.params else {}),
+        **({"markers": dict(asm.markers)} if asm.markers else {}),
     }
 
 
@@ -335,9 +352,18 @@ def assembly_from_dict(d: Mapping[str, object]) -> Assembly:
                 role,
                 unit_from_dict_inner(_get(m, "unit")),
                 bind={k: _value_from_dict(v) for k, v in bind.items()},
+                markers=_markers_from_dict(m),
             )
         )
-    return Assembly(_str(d, "name"), messages)
+    raw_params = d.get("params", [])
+    if not isinstance(raw_params, list):
+        raise SerializationError("assembly params must be a list")
+    return Assembly(
+        _str(d, "name"),
+        messages,
+        params=[_param_from_dict(p) for p in raw_params],
+        markers=_markers_from_dict(d),
+    )
 
 
 # --- ResolvedPrompt (compiled artifact) ------------------------------------

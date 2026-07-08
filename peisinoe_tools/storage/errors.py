@@ -144,6 +144,14 @@ class ImportPinMismatch(StorageError):
     _summary = "import pin does not match the resolved unit"
 
 
+class InvalidName(StorageError):
+    """``E.Load.Name.INVALID`` — a unit/assembly/part name or role breaks the lexical rule."""
+
+    primary = "Name"
+    sequence = Sequence.INVALID
+    _summary = "invalid name (must match [A-Za-z_][A-Za-z0-9_.-]*)"
+
+
 class UnknownRole(StorageError):
     """``E.Load.Role.NOT_FOUND`` — a part's role is not in the package's vocabulary."""
 

@@ -1,8 +1,13 @@
 name: ask
+params:
+  mode:
+    default: use_it
 parts:                        # a chat feed: the README as system context + a user question
   - name: context
     role: system
     unit: readme
+    markers:
+      cache: breakpoint       # opaque to Peisinoe; an adapter MAY read it (see integrations)
     bind:
       mode: "{{mode}}"
   - name: question

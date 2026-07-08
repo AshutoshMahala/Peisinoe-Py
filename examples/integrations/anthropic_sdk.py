@@ -5,6 +5,12 @@ Reference example — copy and adapt. NOT part of the package.
 Note `**params`: YOUR generation settings (thinking, temperature, …) live in your
 adapter — the eval layer is settings-agnostic.
 
+Note markers: `Message.markers` is Peisinoe's opaque metadata channel (never
+hashed, never interpreted by the library). THIS adapter chooses to read
+`{"cache": "breakpoint"}` on a system message and place an Anthropic
+`cache_control` breakpoint there — that mapping is this adapter's convention,
+not Peisinoe's.
+
 Requires:  pip install anthropic   and   export ANTHROPIC_API_KEY=...
 Then:      python examples/integrations/anthropic_sdk.py
 """
@@ -31,12 +37,19 @@ class AnthropicModel:
         self.model, self.max_tokens, self.params = model, max_tokens, params
 
     def generate(self, messages: Sequence[p.Message]) -> ModelOutput:
-        system = "\n\n".join(_text_of(m) for m in messages if m.role == "system")
-        chat = [{"role": m.role or "user", "content": _text_of(m)}
-                for m in messages if m.role != "system"]
+        system_blocks: list[dict[str, object]] = []
+        chat = []
+        for m in messages:
+            if m.role == "system":
+                block: dict[str, object] = {"type": "text", "text": _text_of(m)}
+                if m.markers.get("cache") == "breakpoint":  # adapter convention (see module doc)
+                    block["cache_control"] = {"type": "ephemeral"}
+                system_blocks.append(block)
+            else:
+                chat.append({"role": m.role or "user", "content": _text_of(m)})
         resp = self.client.messages.create(
             model=self.model, max_tokens=self.max_tokens,
-            system=system or anthropic.NOT_GIVEN, messages=chat,
+            system=system_blocks or anthropic.NOT_GIVEN, messages=chat,
             **self.params,  # your settings: thinking={...}, temperature=..., etc.
         )
         text = "".join(b.text for b in resp.content if b.type == "text")

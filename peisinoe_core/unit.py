@@ -48,6 +48,21 @@ if TYPE_CHECKING:
 #: role is opaque to the core (never interpreted) but *is* hashed.
 Role = str | None
 
+#: Marker values — opaque key→scalar metadata (an escape hatch, like richer tags).
+#: NEVER hashed, never interpreted by the core; carried through so consumers
+#: (adapters, tooling) can read them. Peisinoe defines no marker vocabulary.
+MarkerValue = str | int | bool
+Markers = Mapping[str, MarkerValue]
+
+
+def _freeze_markers(markers: Markers | None, who: str) -> Markers:
+    out: dict[str, MarkerValue] = {}
+    for key, value in dict(markers or {}).items():
+        if not isinstance(key, str) or not isinstance(value, str | int | bool):
+            raise ValueError(f"{who}: markers must map str -> str|int|bool")
+        out[key] = value
+    return MappingProxyType(out)
+
 
 def _undeclared(
     name: str, params: frozenset[str], message: str, path: str
@@ -112,6 +127,7 @@ class Unit:
         params: Sequence[Param | str] = (),
         sections: Sequence[Section] = (),
         joiner: str = "\n\n",
+        markers: Markers | None = None,
     ) -> None:
         if not name:
             raise ValueError("Unit name must be non-empty")
@@ -125,6 +141,7 @@ class Unit:
         self.params: tuple[Param, ...] = tuple(norm)
         self.sections: tuple[Section, ...] = tuple(sections)
         self.joiner = joiner
+        self.markers: Markers = _freeze_markers(markers, f"unit {name!r}")  # never hashed
 
         param_names = frozenset(seen_params)
         problems: list[PeisinoeError] = []
@@ -238,10 +255,17 @@ class MessageSpec:
     it. Renders to one message.
     """
 
-    def __init__(self, role: Role, unit: Unit, bind: Mapping[str, Value] | None = None) -> None:
+    def __init__(
+        self,
+        role: Role,
+        unit: Unit,
+        bind: Mapping[str, Value] | None = None,
+        markers: Markers | None = None,
+    ) -> None:
         self.role: Role = role
         self.unit = unit
         self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
+        self.markers: Markers = _freeze_markers(markers, f"MessageSpec[{role}]")  # never hashed
         validate_bind_coverage(unit, self.bind, who=f"MessageSpec[{role}]")
 
     @cached_property
@@ -256,22 +280,48 @@ class MessageSpec:
 
 
 class Assembly:
-    """An ordered list of message specs. Where roles live."""
+    """An ordered list of message specs. Where roles live.
 
-    def __init__(self, name: str, messages: Sequence[MessageSpec]) -> None:
+    ``params`` declare assembly-level defaults/taint for the inputs referenced by
+    message binds (binds otherwise *swallow* unit defaults — binding
+    ``mode: "{{mode}}"`` re-exposes ``mode`` as required even when the unit
+    declared a default). Defaults are hashed; ``markers`` are not.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        messages: Sequence[MessageSpec],
+        params: Sequence[Param | str] = (),
+        markers: Markers | None = None,
+    ) -> None:
         if not name:
             raise ValueError("Assembly name must be non-empty")
         if not messages:
             raise ValueError(f"Assembly {name!r} must have at least one message")
+        norm: list[Param] = [Param(p) if isinstance(p, str) else p for p in params]
+        seen: set[str] = set()
+        for p in norm:
+            if p.name in seen:
+                raise DuplicateParam(f"duplicate param {p.name!r} in assembly {name!r}")
+            seen.add(p.name)
         self.name = name
         self.messages: tuple[MessageSpec, ...] = tuple(messages)
+        self.params: tuple[Param, ...] = tuple(norm)
+        self.markers: Markers = _freeze_markers(markers, f"assembly {name!r}")  # never hashed
 
     @cached_property
     def sha(self) -> str:
-        return hash_value(
-            "assembly",
-            {"name": self.name, "messages": [m.sha for m in self.messages]},
-        )
+        payload: dict[str, object] = {
+            "name": self.name,
+            "messages": [m.sha for m in self.messages],
+        }
+        if self.params:  # omitted when empty so pre-params assemblies hash unchanged
+            payload["params"] = sorted(
+                ([p.name, _default_canonical(p.default)] for p in self.params),
+                key=lambda kv: str(kv[0]),
+            )
+        return hash_value("assembly", payload)
 
     def full_version(self) -> str:
         return self.sha
