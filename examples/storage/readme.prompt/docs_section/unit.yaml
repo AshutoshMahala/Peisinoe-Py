@@ -1,4 +1,3 @@
-name: when_to_use
 params:
   mode:
     default: use_it

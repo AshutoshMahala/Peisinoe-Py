@@ -296,7 +296,7 @@ From here:
 - **[Core](core.md)** — `Arrange` (ordered multi-select), `Child` (composition),
   multi-modal parts, redaction.
 - **[Storage](storage.md)** — the full `unit.yaml` surface, package boundaries,
-  pinned imports across packages.
+  versions and imports across packages.
 - **[Evals](evals.md)** — datasets, scorers, repeats and aggregation, caching,
   baselines, staleness.
 - **[examples/](../examples/)** — runnable versions of these flows, plus real

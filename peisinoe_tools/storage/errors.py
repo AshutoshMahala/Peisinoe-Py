@@ -136,14 +136,6 @@ class ImportNotFound(StorageError):
     _summary = "imported package or unit not found"
 
 
-class ImportPinMismatch(StorageError):
-    """``E.Load.Import.MISMATCH`` — an import's ``full_version()`` != the pin."""
-
-    primary = "Import"
-    sequence = Sequence.MISMATCH
-    _summary = "import pin does not match the resolved unit"
-
-
 class InvalidName(StorageError):
     """``E.Load.Name.INVALID`` — a unit/assembly/part name or role breaks the lexical rule."""
 
@@ -158,3 +150,35 @@ class UnknownRole(StorageError):
     primary = "Role"
     sequence = Sequence.NOT_FOUND
     _summary = "part role is not a declared role"
+
+
+class InvalidRef(StorageError):
+    """``E.Load.Ref.INVALID`` — a malformed ``name@version#hash`` reference."""
+
+    primary = "Ref"
+    sequence = Sequence.INVALID
+    _summary = "invalid reference (name@version#hash)"
+
+
+class RefMismatch(StorageError):
+    """``E.Load.Ref.MISMATCH`` — a ``#hash`` != the resolved ``full_version()``."""
+
+    primary = "Ref"
+    sequence = Sequence.MISMATCH
+    _summary = "reference hash does not match the resolved object"
+
+
+class AmbiguousVersion(StorageError):
+    """``E.Load.Version.CONFLICT`` — a bare lookup where several versions coexist."""
+
+    primary = "Version"
+    sequence = Sequence.CONFLICT
+    _summary = "several versions exist; address one with name@<version>"
+
+
+class VersionNotFound(StorageError):
+    """``E.Load.Version.NOT_FOUND`` — a requested ``@version`` is not present."""
+
+    primary = "Version"
+    sequence = Sequence.NOT_FOUND
+    _summary = "requested version not found"

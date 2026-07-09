@@ -199,9 +199,9 @@ parts:
       question: "{{question}}"
 ```
 
-### Import a unit from another package — pinned
+### Import a unit from another package
 
-Reuse a unit from *another* package via `index.yaml`, pinned to its version:
+Reuse a unit from *another* package via `index.yaml`:
 
 ```yaml
 # support.prompt/index.yaml
@@ -209,12 +209,18 @@ roles: [prompt, negative]      # optional: extend the base role vocabulary
 imports:
   Disclaimer:
     from: ../_lib.prompt         # another .prompt package
-    unit: disclaimer
-    version: "f3a9c1…"           # unit.full_version(); the loader asserts it matches
+    unit: disclaimer             # or disclaimer@v2 to select a version
 ```
 
-A `unit:`/part that references `Disclaimer` then resolves to the imported unit. A
-mismatched pin or missing package/unit is an error.
+A `unit:`/part that references `Disclaimer` then resolves to the imported unit; a
+missing package/unit is an error. Imports carry **no written hash** — hashes are
+computed, never written into files (git already records the whole tree; a written
+hash would cascade a hand-edit into every importer on every upstream change). A
+consumer who needs a content assertion makes it at the call site:
+
+```python
+pkg.unit("Disclaimer#f3a9c1d2")   # verify full_version() (8+ hex prefix ok)
+```
 
 ---
 
@@ -224,8 +230,9 @@ mismatched pin or missing package/unit is an error.
 - **Low-level:** `load_unit(path, *, parse=None) -> Unit` — a single unit from a
   path (for tests and the trivial one-file case); prefer `load(...)`.
 - **Errors:** coded `peisinoe:E.Load.*` diagnostics (missing file, path escape,
-  unknown kind, duplicate/missing unit, import pin mismatch, …). Validation the core
-  owns (bind coverage, missing fingerprints, cycles) surfaces from the core.
+  unknown kind, duplicate/missing unit, ambiguous/unknown version, reference hash
+  mismatch, …). Validation the core owns (bind coverage, missing fingerprints,
+  cycles) surfaces from the core.
 
 The on-disk format's full specification and design rationale live in the project's
 internal architecture notes.

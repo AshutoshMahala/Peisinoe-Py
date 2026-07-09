@@ -23,7 +23,12 @@ _STORAGE_ERRORS = [
     E.DuplicateUnit,
     E.CircularReference,
     E.ImportNotFound,
-    E.ImportPinMismatch,
+    E.InvalidName,
+    E.UnknownRole,
+    E.InvalidRef,
+    E.RefMismatch,
+    E.AmbiguousVersion,
+    E.VersionNotFound,
 ]
 
 

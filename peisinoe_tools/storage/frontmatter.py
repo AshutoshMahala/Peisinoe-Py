@@ -18,11 +18,11 @@ from dataclasses import dataclass
 
 from peisinoe_core import Param
 
-from .coerce import build_markers, build_params
+from .coerce import build_markers, build_params, coerce_version
 from .errors import FrontMatterError
 from .parse import Parser, resolve_parser
 
-_ALLOWED = {"name", "tags", "params", "markers"}
+_ALLOWED = {"name", "tags", "params", "markers", "version"}
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,9 @@ class FrontMatter:
     tags: tuple[str, ...] = ()
     params: tuple[Param, ...] | None = None  # None = not declared → infer from {{…}}
     markers: dict[str, str | int | bool] | None = None  # opaque unit-level metadata
+    #: Human-readable version label — read by the package index for addressing, NOT
+    #: carried onto the ``Unit`` (unhashed, loader-owned; VersionAddressing §D2).
+    version: str | None = None
 
 
 def split_front_matter(raw: str) -> tuple[str | None, str]:
@@ -70,11 +73,15 @@ def parse_front_matter(front: str, parse: Parser | None) -> FrontMatter:
         raise FrontMatterError(f"unknown front-matter key(s): {sorted(map(str, unknown))}")
     raw_params = data.get("params")
     raw_markers = data.get("markers")
+    raw_version = data.get("version")
     return FrontMatter(
         name=_as_name(data.get("name")),
         tags=_as_tags(data.get("tags", [])),
         params=build_params(raw_params) if raw_params is not None else None,
         markers=build_markers(raw_markers, "front-matter") if raw_markers is not None else None,
+        version=coerce_version(raw_version, "front-matter 'version'")
+        if raw_version is not None
+        else None,
     )
 
 

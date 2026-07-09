@@ -36,7 +36,9 @@ from .paths import safe_join
 #: Resolve a unit *name* to a built ``Unit`` (a package supplies this for ``child:``).
 UnitResolver = Callable[[str], Unit]
 
-_TOP_KEYS = {"name", "joiner", "params", "sections", "markers"}
+# ``version`` is read by the package index for addressing (VersionAddressing §3.1),
+# accepted-and-ignored here — it is unhashed and never rides on the ``Unit`` (§D2).
+_TOP_KEYS = {"name", "joiner", "params", "sections", "markers", "version"}
 _LEAF_KINDS = ("include", "text", "blob", "ref", "input")
 
 

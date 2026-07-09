@@ -14,34 +14,43 @@ path) for tests and the trivial one-file case, not the public door.
 from __future__ import annotations
 
 from .errors import (
+    AmbiguousVersion,
     BundleNotFound,
     CircularReference,
     DuplicateUnit,
     FileMissing,
     ImportNotFound,
-    ImportPinMismatch,
+    InvalidRef,
     ParserUnavailable,
     PathEscape,
+    RefMismatch,
     StorageError,
     UnitNotFound,
     UnknownRole,
+    VersionNotFound,
 )
 from .package import Package, load
+from .refs import ParsedRef, parse_ref
 from .unit_loader import load_unit
 
 __all__ = [
+    "AmbiguousVersion",
     "BundleNotFound",
     "CircularReference",
     "DuplicateUnit",
     "FileMissing",
     "ImportNotFound",
-    "ImportPinMismatch",
+    "InvalidRef",
     "Package",
+    "ParsedRef",
     "ParserUnavailable",
     "PathEscape",
+    "RefMismatch",
     "StorageError",
     "UnitNotFound",
     "UnknownRole",
+    "VersionNotFound",
     "load",
     "load_unit",
+    "parse_ref",
 ]

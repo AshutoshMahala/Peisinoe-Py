@@ -16,6 +16,10 @@ from .errors import InvalidName, ManifestError
 
 #: Lexical rule for unit/assembly names, part names, and roles (§4b round 3).
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\Z")
+#: Lexical rule for version labels — laxer at the front (a leading digit, so ``2``
+#: and ``1.2.3`` pass); ``@``/``#`` excluded so the reference grammar is unambiguous
+#: (VersionAddressing §3.1). Versions are opaque names, never ordered or parsed.
+VERSION_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 
 
 def check_name(value: str, what: str) -> str:
@@ -26,6 +30,39 @@ def check_name(value: str, what: str) -> str:
             f"(no spaces; starts with a letter or underscore)"
         )
     return value
+
+
+def check_version(value: str, what: str) -> str:
+    """Enforce the version lexical rule; returns the value for chaining."""
+    if not VERSION_RE.match(value):
+        raise InvalidName(
+            f"{what} {value!r} is invalid: must match [A-Za-z0-9_][A-Za-z0-9_.-]* "
+            f"(no spaces, no '@'/'#'; a leading digit is allowed)"
+        )
+    return value
+
+
+def coerce_version(value: object, what: str) -> str:
+    """Coerce a parsed ``version:`` scalar to a canonical string, Norway-safely.
+
+    ``str`` stays; ``int`` → ``str(int)`` (so ``version: 2`` is ``"2"``); ``bool``
+    and ``float`` are rejected loudly (``version: 1.20`` would silently normalize to
+    ``"1.2"`` — the class of mangling the quoting rules exist to prevent).
+    """
+    if isinstance(value, bool):  # bool is an int subclass — reject before int
+        raise ManifestError(
+            f"{what} is a bool ({value!r}); quote it (e.g. \"on\") — the Norway problem"
+        )
+    if isinstance(value, float):
+        raise ManifestError(
+            f"{what} is a float ({value!r}); quote it (e.g. \"1.20\") so YAML cannot "
+            f"renormalize the digits — the Norway problem"
+        )
+    if isinstance(value, int):
+        value = str(value)
+    elif not isinstance(value, str):
+        raise ManifestError(f"{what} must be a string, got {type(value).__name__}")
+    return check_version(value, what)
 
 
 def build_markers(spec: object, who: str) -> dict[str, str | int | bool]:
