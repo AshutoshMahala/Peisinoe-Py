@@ -128,13 +128,14 @@ Discovery inside a package: `*.assembly.yaml` → assemblies; `.md` files and fo
 with `unit.yaml`/`index.md` → units (unique names); `_`-prefixed names and
 `index.yaml` are skipped.
 
-### Two kinds of names
+### One name
 
-The package addresses a unit by its **file/folder name** (`user_message.md` →
-`pkg.unit("user_message")`; a `unit:`/part reference uses this name too). A
-`unit.yaml` may also declare `name:` — that sets the unit's **identity name**
-(the one that participates in its hashes), defaulting to the folder name. They
-usually coincide; they don't have to.
+A unit's name defaults to its file/folder stem; a `unit.yaml` or front-matter
+`name:` overrides it. Whichever wins is the unit's **only** name: it is what
+`pkg.unit(...)` and `unit:`/part references address, *and* the identity name
+that participates in its hashes. (The override exists so the filename can
+differ — e.g. versioned siblings, below — without the filename leaking into
+the hash.)
 
 ---
 
@@ -198,6 +199,47 @@ parts:
     bind:
       question: "{{question}}"
 ```
+
+### Version a unit or assembly
+
+`version:` is an optional, **human-readable** label — `v1`, `2`, `1.2.3`,
+`2026-07` are all fine; the library never parses, orders, or compares them (no
+semver, no "latest"). Versions coexist as sibling files with distinct
+filenames sharing one declared `name:` (required whenever `version:` is set):
+
+```markdown
+<!-- greet_v1.md -->            <!-- greet_v2.md -->
+---                             ---
+name: greet                     name: greet
+version: v1                     version: v2
+---                             ---
+```
+
+Works the same in `unit.yaml` and `*.assembly.yaml`. Quote ambiguous scalars
+(`version: "1.20"`, `version: "on"`) — bare floats/bools are rejected.
+
+Address a version with `@`, verify content with `#`:
+
+```python
+pkg.unit("greet@v1")                    # select a version
+pkg.unit("greet")                       # error if several versions exist (lists them)
+pkg.versions("greet")                   # -> ('v1', 'v2')
+pkg.unit("greet@v1#f3a9c1d2")           # select, then VERIFY full_version()
+pkg.unit("greet", version="v1", sha=…)  # same, as kwargs
+pkg["edit@v2"]                          # assemblies: same grammar
+```
+
+Three rules keep this honest:
+
+- **`version:` is not hashed** — it's a human claim *about* content; the hash
+  *is* the content. Identical bodies under different versions hash identically.
+- **`#hash` verifies, never selects** — it checks that what the name resolved
+  to is the content you expect (`full_version()`, 8+ hex prefix ok); a mismatch
+  is a coded error. It never looks anything up.
+- **Hashes are computed, never written into files.** `@`/`#` exist only in
+  calls; no file key ever stores a hash (git already records the tree). If you
+  paste a ref into YAML, mind the comment trap: `greet#8f94` is one scalar, but
+  `greet #8f94` (with a space) silently truncates at the `#`.
 
 ### Import a unit from another package
 
