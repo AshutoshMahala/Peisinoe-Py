@@ -1,9 +1,25 @@
-# Storage example — the README as a prompt
+# Storage examples
 
-This folder models **this project's own README as a `.prompt` package**
-(`readme.prompt/`) and loads it with `peisinoe_tools.storage`. It's the
-comprehensive tour of the storage layer: if you want to see how authoring
-prompts as files actually feels, start here.
+Three packages, smallest first:
+
+- **`image_edit.prompt/`** — the minimal multimodal prompt: ONE five-line
+  `.md` file with a scalar hole (`{{instruction}}`) and a typed binary hole
+  (`{{image}}`). Run it against a real model with
+  `python examples/integrations/image_edit_mflux.py --image cat.png
+  --prompt "turn the cat into a tiger"`.
+- **`flux_edit.prompt/`** — a FLUX.2-style multi-reference edit: named
+  binary holes (`subject`/`scene`), a **variadic** gallery (one hole, fed a
+  list — 1 vs N references is the *same* `structure_hash`), a brand-brief PDF
+  slot, and role labels an adapter maps to its backend.
+  `flux_edit_multimodal.py` shows the feed without a model;
+  `../integrations/flux_edit_mflux.py` runs it for real (a FLUX.2 Klein run
+  puts the subject, in the scene, in the `{{style}}` — try it).
+- **`readme.prompt/`** — **this project's own README as a package**: the
+  comprehensive tour of the storage layer, detailed below.
+
+## The README as a prompt
+
+If you want to see how authoring prompts as files actually feels, start here.
 
 ```bash
 pip install -e ".[dev,storage]"                 # the loader's YAML parser (or bring your own)

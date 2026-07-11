@@ -117,6 +117,20 @@ def compute_vectors() -> dict[str, object]:
         "instance_hash": r.instance_hash,
         "selections": r.selections,
     }
+    # Locks the binary-sequence instance shape ({"in": [...]}, an ARRAY where the
+    # single case is an object) — same unit/branch as `resolve`, so the golden
+    # file itself pins the 1-vs-N invariant: structure_hash equals resolve's.
+    seq = unit.resolve(
+        {
+            "tier": "pro",
+            "name": "Ada",
+            "img": (Blob("image/png", b"\x89PNG\r\n"), img),
+        }
+    )
+    input_binary_seq = {
+        "structure_hash": seq.structure_hash,
+        "instance_hash": seq.instance_hash,
+    }
     # opaque_id tokens — the cross-language lock for the correlatable redactor.
     opaque_redaction = {
         "ascii": opaque_id(RedactionContext(value="ada@example.com", kind="text")),
@@ -131,6 +145,7 @@ def compute_vectors() -> dict[str, object]:
         "assembly_full_version": _vector_assembly().full_version(),
         "assembly_with_params_full_version": _vector_assembly_with_params().full_version(),
         "resolve": resolve,
+        "input_binary_seq": input_binary_seq,
         "opaque_redaction": opaque_redaction,
     }
 

@@ -429,7 +429,7 @@ class Package:
         if not isinstance(parts, list) or not parts:
             raise ManifestError(f"{path.name} 'parts' must be a non-empty list", path=str(path))
         messages = tuple(self._build_part(part, path) for part in parts)
-        params = build_params(data.get("params") or {})
+        params, _ = build_params(data.get("params") or {})  # types annotate only here
         if params:
             # An assembly's inputs are INFERRED from binds; params only annotate
             # them — a declared param no bind references is an authoring mistake.

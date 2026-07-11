@@ -1,0 +1,11 @@
+name: references
+params:
+  subject:
+    type: blob
+  scene:
+    type: blob
+sections:              # ordered: FLUX binds by ordinal ("first image", "second image")
+  - name: subject
+    input: subject
+  - name: scene
+    input: scene

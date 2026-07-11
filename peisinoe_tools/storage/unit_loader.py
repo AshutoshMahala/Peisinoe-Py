@@ -18,11 +18,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from peisinoe_core import Content, Param, Static, Text, Unit
-from peisinoe_core.templating import extract_placeholders
+from peisinoe_core import Content, Input, Param, Static, Text, Unit
+from peisinoe_core.templating import extract_placeholders, whole_placeholder
 
 from .coerce import check_name
-from .errors import BundleNotFound, FileMissing
+from .errors import BundleNotFound, ContentError, FileMissing
 from .frontmatter import FrontMatter, parse_front_matter, split_front_matter
 from .manifest import UnitResolver, load_manifest_unit
 from .markdown import read_parts
@@ -65,16 +65,83 @@ def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> U
     and it **scopes substitution** — only declared names are holes; other ``{{…}}``
     tokens become literal (raw) chunks (``params: {}`` = fully literal file). Absent,
     params are inferred from ``{{…}}`` (all required str) — zero-config L1 unchanged.
+
+    A param declared ``type: blob``/``ref`` is placed by a **standalone-line**
+    ``{{token}}``, which compiles to an ``Input`` part (MultimodalInput §2); an
+    inline occurrence of a binary param is a compile error (binary cannot splice
+    into text — the loader knows the type and says so at the file).
     """
     front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
     parts = read_parts(body, root=file.parent)
+    binary = {n for n, t in (fm.param_types or {}).items() if t in ("blob", "ref")}
+    if binary:
+        parts = _place_binary_holes(parts, binary, file)
     name = check_name(fm.name or default_name, "unit name")
     section = Static(name, *parts, tags=fm.tags)
     params: Sequence[Param | str] = (
         fm.params if fm.params is not None else _inferred_params(parts)
     )
     return Unit(name, params=params, sections=(section,), markers=fm.markers)
+
+
+#: Horizontal whitespace only — a hole-line test must never consume newlines.
+_HSPACE = " \t\v\f"
+
+
+def _place_binary_holes(
+    parts: tuple[Content, ...], binary: set[str], file: Path
+) -> tuple[Content, ...]:
+    """Compile standalone-line binary ``{{tokens}}`` into ``Input`` parts.
+
+    A *hole line* is a physical line whose content, after stripping horizontal
+    whitespace, is exactly one placeholder (the core's ``whole_placeholder`` —
+    the same grammar that makes a whole-string bind forward a binary intact)
+    naming a ``blob``/``ref``-typed param. The hole line and its own newline are
+    consumed; all other text — blank lines included — stays verbatim.
+    """
+    out: list[Content] = []
+    for part in parts:
+        if not isinstance(part, Text) or part.raw:
+            out.append(part)
+            continue
+        out.extend(_split_hole_lines(part, binary, file))
+    return tuple(out)
+
+
+def _split_hole_lines(part: Text, binary: set[str], file: Path) -> list[Content]:
+    pieces: list[Content] = []
+    buf: list[str] = []
+
+    def flush(*, terminated: bool) -> None:
+        if not buf:
+            return
+        text = "\n".join(buf) + ("\n" if terminated else "")
+        if text:
+            pieces.append(Text(text, raw=part.raw))
+        buf.clear()
+
+    for line in part.text.split("\n"):
+        hole = whole_placeholder(line.strip(_HSPACE))
+        if hole is not None and hole in binary:
+            flush(terminated=True)  # the pre-text keeps its final newline
+            pieces.append(Input(hole))
+            continue
+        buf.append(line)
+    flush(terminated=False)  # end of part: no trailing separator to restore
+
+    for piece in pieces:  # any remaining binary token is inline → invalid template
+        if isinstance(piece, Text):
+            inline = sorted(set(extract_placeholders(piece.text)) & binary)
+            if inline:
+                raise ContentError(
+                    f"{file.name}: binary param {inline[0]!r} is embedded in text — "
+                    f"a blob/ref param is placed on a standalone line "
+                    f"({{{{{inline[0]}}}}} alone on its own line)",
+                    path=str(file),
+                    fields={"param": inline[0]},
+                )
+    return pieces
 
 
 def _inferred_params(parts: tuple[Content, ...]) -> tuple[str, ...]:

@@ -36,6 +36,9 @@ class FrontMatter:
     #: Human-readable version label — read by the package index for addressing, NOT
     #: carried onto the ``Unit`` (unhashed, loader-owned; VersionAddressing §D2).
     version: str | None = None
+    #: Declared ``type:`` per param (closed vocabulary) — drives binary-hole
+    #: compilation (MultimodalInput §D6); never reaches the core.
+    param_types: dict[str, str] | None = None
 
 
 def split_front_matter(raw: str) -> tuple[str | None, str]:
@@ -74,14 +77,18 @@ def parse_front_matter(front: str, parse: Parser | None) -> FrontMatter:
     raw_params = data.get("params")
     raw_markers = data.get("markers")
     raw_version = data.get("version")
+    params, param_types = (
+        build_params(raw_params) if raw_params is not None else (None, None)
+    )
     return FrontMatter(
         name=_as_name(data.get("name")),
         tags=_as_tags(data.get("tags", [])),
-        params=build_params(raw_params) if raw_params is not None else None,
+        params=params,
         markers=build_markers(raw_markers, "front-matter") if raw_markers is not None else None,
         version=coerce_version(raw_version, "front-matter 'version'")
         if raw_version is not None
         else None,
+        param_types=param_types,
     )
 
 

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from .content import Blob, Ref, Segment, Text
 from .errors import NotTextOnly
 from .observe import ContentLoaded, Materialized, Observer
-from .resolve import RBlob, ResolvedPrompt, RInput, RNode, RRef, RText, RUnit
+from .resolve import RBlob, ResolvedPrompt, RInput, RInputSeq, RNode, RRef, RText, RUnit
 from .sources import ContentSource, FileSource
 
 if TYPE_CHECKING:
@@ -107,6 +107,11 @@ class _Renderer:
             return [self._ref(node.ref, node.sensitive, path)]
         if isinstance(node, RInput):
             return self.node(node.node, path)
+        if isinstance(node, RInputSeq):  # one hole → N parts, list order preserved
+            parts: list[Part] = []
+            for leaf in node.nodes:
+                parts.extend(self.node(leaf, path))
+            return parts
         # RUnit
         return self.unit(node, path)
 

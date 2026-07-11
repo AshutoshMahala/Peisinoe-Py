@@ -1,0 +1,1 @@
+blurry, low quality, extra fingers, watermark

@@ -123,6 +123,28 @@ class RInput:
 
 
 @dataclass(frozen=True)
+class RInputSeq:
+    """An input hole filled by an ordered binary sequence (N Blob/Ref leaves).
+
+    ``struct()`` is IDENTICAL to :class:`RInput` — the hole is the hole; how
+    many values fill it is instance data, so 1-vs-N shares ``structure_hash``
+    (and ``full_version()``, which never sees values). ``inst()`` is a JSON
+    *array* where the single case is an *object* — disjoint encodings, so
+    every pre-existing hash is unchanged by construction. Array order is
+    hashed: ordinal binding ("the first image") is part of the instance.
+    """
+
+    param: str
+    nodes: tuple[RBlob | RRef, ...]
+
+    def struct(self) -> object:
+        return {"input": self.param}
+
+    def inst(self) -> object:
+        return {"in": [n.inst() for n in self.nodes]}
+
+
+@dataclass(frozen=True)
 class RUnit:
     name: str
     joiner: str
@@ -138,7 +160,7 @@ class RUnit:
 _EMPTY_MARKERS: Mapping[str, str | int | bool] = MappingProxyType({})
 
 RLeaf = RText | RBlob | RRef
-RNode = RText | RBlob | RRef | RInput | RUnit
+RNode = RText | RBlob | RRef | RInput | RInputSeq | RUnit
 
 
 # --- Resolution -------------------------------------------------------------
@@ -159,20 +181,40 @@ class _Seq:
     keys: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _BinarySeq:
+    """An ordered binary sequence (Blob/Ref leaves) plus taint — fills one Input."""
+
+    values: tuple[Blob | Ref, ...]
+    sensitive: bool = False
+
+
 # A resolution frame maps each param to its resolved value: text is a tuple of
 # Segments (taint per span, survives binds); binary is a _Binary (Blob/Ref +
-# taint); a key list is a _Seq (for Arrange). Taint lives in the value — there
-# is no separate taint set.
-ScopeValue = tuple[Segment, ...] | _Binary | _Seq
+# taint); a key list is a _Seq (for Arrange); an ordered list of binaries is a
+# _BinarySeq (fills one Input hole as N parts). Taint lives in the value —
+# there is no separate taint set.
+ScopeValue = tuple[Segment, ...] | _Binary | _Seq | _BinarySeq
 Scope = Mapping[str, ScopeValue]
+
+
+def _is_binary_tuple(value: tuple[object, ...]) -> bool:
+    """A non-empty tuple of Blob/Ref only — the ordered-binary-sequence shape.
+
+    ``[]`` is NOT this shape: an empty list keeps its existing meaning (an
+    empty Arrange key selection), so dispatch stays context-independent.
+    """
+    return bool(value) and all(isinstance(x, (Blob, Ref)) for x in value)
 
 
 def _to_scope_value(value: Value, param: str | None, tainted: bool) -> ScopeValue:
     """Wrap a raw input/default value as a scope value."""
     if isinstance(value, (Blob, Ref)):
         return _Binary(value, tainted)
-    if isinstance(value, tuple):  # an Arrange key list
-        return _Seq(value)
+    if isinstance(value, tuple):
+        if _is_binary_tuple(value):
+            return _BinarySeq(value, tainted)  # type: ignore[arg-type]
+        return _Seq(value)  # type: ignore[arg-type]  # an Arrange key list
     return (Segment(str(value), tainted, param),)
 
 
@@ -180,9 +222,20 @@ def _mark_sensitive(val: ScopeValue) -> ScopeValue:
     """Taint a scope value, preserving structure (source param / binary value)."""
     if isinstance(val, _Binary):
         return _Binary(val.value, True)
+    if isinstance(val, _BinarySeq):
+        return _BinarySeq(val.values, True)  # taint applies to every leaf
     if isinstance(val, _Seq):
         return val  # a key list is structural, not redactable content
     return tuple(Segment(s.text, True, s.param) for s in val)
+
+
+def _kind_of(val: _Binary | _Seq | _BinarySeq) -> str:
+    """A human word for a non-text scope value, for diagnostics."""
+    if isinstance(val, _Binary):
+        return type(val.value).__name__
+    if isinstance(val, _BinarySeq):
+        return "a binary list"
+    return "list"
 
 
 def _check_value(name: str, v: object, where: str) -> Value:
@@ -194,12 +247,17 @@ def _check_value(name: str, v: object, where: str) -> Value:
         raise InvalidInputType(
             f"input {name!r} is a float; pass decimals as strings", section_path=where
         )
-    if isinstance(v, (list, tuple)):  # an ordered list of Arrange item keys
-        if not all(isinstance(x, str) for x in v):
-            raise InvalidInputType(
-                f"input {name!r} is a list; Arrange keys must all be strings", section_path=where
-            )
-        return tuple(v)
+    if isinstance(v, (list, tuple)):
+        t = tuple(v)
+        if _is_binary_tuple(t):  # an ordered binary sequence → fills one Input hole
+            return t
+        if all(isinstance(x, str) for x in t):  # Arrange item keys ([] stays here)
+            return t
+        raise InvalidInputType(
+            f"input {name!r} is a mixed list; a list is either all strings "
+            f"(Arrange keys) or all Blob/Ref (an ordered binary sequence)",
+            section_path=where,
+        )
     if not isinstance(v, (str, int, Blob, Ref)):
         raise InvalidInputType(
             f"input {name!r} has unsupported type {type(v).__name__}", section_path=where
@@ -226,11 +284,10 @@ def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
             pos = m.end()
             continue
         v = scope[name]
-        if not isinstance(v, tuple):  # _Binary or _Seq — neither is substitutable text
-            kind = type(v.value).__name__ if isinstance(v, _Binary) else "list"
+        if not isinstance(v, tuple):  # _Binary/_Seq/_BinarySeq — not substitutable text
             raise PlaceholderTypeError(
                 f"placeholder {{{{{name}}}}} is embedded in text but bound to "
-                f"{kind}; only scalars can be substituted into text",
+                f"{_kind_of(v)}; only scalars can be substituted into text",
                 section_path=path,
             )
         segs.extend(v)  # splice the value's segments — per-span taint + source param survive
@@ -313,9 +370,20 @@ class _Resolver:
                 if isinstance(v.value, Blob):
                     return RInput(part.param, RBlob(v.value, sensitive=v.sensitive))
                 return RInput(part.param, RRef(v.value, sensitive=v.sensitive))
+            if isinstance(v, _BinarySeq):  # one hole → N ordered binary parts
+                return RInputSeq(
+                    part.param,
+                    tuple(
+                        RBlob(x, sensitive=v.sensitive)
+                        if isinstance(x, Blob)
+                        else RRef(x, sensitive=v.sensitive)
+                        for x in v.values
+                    ),
+                )
             if isinstance(v, _Seq):
                 raise InvalidInputType(
-                    f"Input {part.param!r} is a list; only scalar or binary values fill an Input",
+                    f"Input {part.param!r} is a key list; scalar, binary, or a list "
+                    f"of binaries fills an Input",
                     section_path=path,
                 )
             return RInput(part.param, RText("", True, v))  # text value: splice its segments
@@ -335,10 +403,10 @@ class _Resolver:
         if on not in scope:
             raise PlaceholderUnbound(f"Select selects on unbound param {on!r}", section_path=path)
         value = scope[on]
-        if not isinstance(value, tuple):  # _Binary or _Seq — not a scalar branch key
-            kind = type(value.value).__name__ if isinstance(value, _Binary) else "list"
+        if not isinstance(value, tuple):  # _Binary/_Seq/_BinarySeq — not a scalar key
             raise UnselectableInput(
-                f"Select {section.name!r} selects on {kind}; only scalars can be branch keys",
+                f"Select {section.name!r} selects on {_kind_of(value)}; "
+                f"only scalars can be branch keys",
                 section_path=path,
             )
         key = "".join(s.text for s in value)  # join segments → branch key (taint irrelevant)

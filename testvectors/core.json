@@ -77,6 +77,10 @@
     }
   ],
   "hashspec": 1,
+  "input_binary_seq": {
+    "instance_hash": "8deee63a5d0ed9b9fa118c31473e607f9334274875a68fc9ce8f595daeeda45d",
+    "structure_hash": "aa76488b2c6740eba8e27789ac3d2de03d5d37c2a03b7acb2d3903390ab533dd"
+  },
   "opaque_redaction": {
     "ascii": "<redacted:4cf0343f>",
     "int": "<redacted:c2dc41b5>",

@@ -171,7 +171,9 @@ class Input:
 
 Content = Text | Blob | Ref | Input
 # A list of str is an ordered list of Arrange item keys (multi-select + order).
-Value = Scalar | Blob | Ref | tuple[str, ...]
+# A non-empty list of Blob/Ref is an ordered binary sequence — it fills one
+# Input hole as N ordered parts (variadic inputs, e.g. FLUX's "up to 8 refs").
+Value = Scalar | Blob | Ref | tuple[str, ...] | tuple[Blob | Ref, ...]
 
 
 def value_canonical(v: object) -> dict[str, object]:

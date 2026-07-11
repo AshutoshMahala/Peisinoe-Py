@@ -1,0 +1,31 @@
+name: edit
+markers:
+  description: FLUX.2-style multi-reference image edit, with a brand-brief PDF
+params:
+  style:
+    default: watercolor
+parts:
+  - name: instruction
+    role: prompt
+    unit: edit_instruction
+    bind:
+      style: "{{style}}"
+  - name: avoid
+    role: negative
+    unit: negative
+  - name: refs             # NAMED binding: positions with distinct meanings
+    role: references
+    unit: references
+    bind:
+      subject: "{{subject}}"
+      scene: "{{scene}}"
+  - name: gallery          # VARIADIC: a homogeneous "up to N" list, one hole
+    role: references
+    unit: style_gallery
+    bind:
+      refs: "{{style_refs}}"
+  - name: brand
+    role: brief
+    unit: brief
+    bind:
+      brand_pdf: "{{brand_pdf}}"

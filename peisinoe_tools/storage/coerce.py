@@ -121,25 +121,42 @@ def require_str(value: object, what: str) -> str:
     return value
 
 
-def build_params(spec: object) -> tuple[Param, ...]:
-    """A ``params`` mapping (keyed by name) → ``Param``s.
+#: The closed ``type:`` vocabulary (MultimodalInput §D6). ``blob``/``ref`` are
+#: placement DIRECTIVES (a standalone-line ``{{token}}`` compiles to an Input
+#: hole); ``str``/``int`` are validated-but-non-compiling categories. An unknown
+#: type is a coded error — under type-driven compilation a typo like ``reff``
+#: would otherwise silently keep the param textual, inverting the author's intent.
+_PARAM_TYPES = frozenset({"str", "int", "blob", "ref"})
+
+
+def build_params(spec: object) -> tuple[tuple[Param, ...], dict[str, str]]:
+    """A ``params`` mapping (keyed by name) → (``Param``s, declared type map).
 
     One schema everywhere — ``unit.yaml`` and ``.md`` front-matter share it: empty
     value = required str; a mapping gives ``type``/``default``/``sensitive``.
+    The type map drives the loader's binary-hole compilation; ``Param`` stays
+    typeless (the core is value-driven — types never reach it).
     """
     if not isinstance(spec, dict):
         raise ManifestError("'params' must be a mapping keyed by param name")
     out: list[Param] = []
+    types: dict[str, str] = {}
     for raw_name, raw_detail in spec.items():
         pname = require_str(raw_name, "param name")
         detail = raw_detail or {}
         if not isinstance(detail, dict):
             raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
         type_name = require_str(detail.get("type", "str"), f"param {pname!r} 'type'")
+        if type_name not in _PARAM_TYPES:
+            raise ManifestError(
+                f"param {pname!r} has unknown type {type_name!r} — "
+                f"one of {sorted(_PARAM_TYPES)} (blob/ref place binary Input holes)"
+            )
+        types[pname] = type_name
         default = detail.get("default")
         if default is not None:
             if type_name in ("blob", "ref"):
                 raise ManifestError(f"binary param {pname!r} may not have a default")
             default = coerce_default(default, type_name, pname)
         out.append(Param(pname, default=default, sensitive=bool(detail.get("sensitive", False))))
-    return tuple(out)
+    return tuple(out), types

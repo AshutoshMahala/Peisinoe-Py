@@ -24,7 +24,7 @@ from types import MappingProxyType
 
 from .content import Blob, Content, Input, Ref, Segment, Text, Value
 from .errors import SerializationError, UnknownKind
-from .resolve import RBlob, ResolvedPrompt, RInput, RLeaf, RNode, RRef, RText, RUnit
+from .resolve import RBlob, ResolvedPrompt, RInput, RInputSeq, RLeaf, RNode, RRef, RText, RUnit
 from .sections import Arrange, Child, Param, Section, Select, Static
 from .unit import Assembly, MessageSpec, Unit
 
@@ -76,6 +76,10 @@ def _value_to_dict(v: Value) -> dict[str, object]:
     if isinstance(v, Ref):
         return {"t": "ref", "media_type": v.media_type, "uri": v.uri, "fingerprint": v.fingerprint}
     if isinstance(v, tuple):
+        if v and all(isinstance(x, (Blob, Ref)) for x in v):
+            # An ordered binary sequence: a DISJOINT tag — "list" stays the
+            # str-only Arrange encoding, never silently widened (auditable).
+            return {"t": "binary_seq", "v": [_value_to_dict(x) for x in v]}
         return {"t": "list", "v": list(v)}
     raise SerializationError(f"not a serializable value: {type(v).__name__}")  # pragma: no cover
 
@@ -103,7 +107,18 @@ def _value_from_dict(d: object) -> Value:
         if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
             raise SerializationError("list value items must be strings")
         return tuple(items)
-    raise UnknownKind(f"unknown value tag {t!r}")
+    if t == "binary_seq":
+        items = _get(d, "v")
+        if not isinstance(items, list) or not items:
+            raise SerializationError("binary_seq value must be a non-empty list")
+        leaves = tuple(_value_from_dict(x) for x in items)
+        if not all(isinstance(x, (Blob, Ref)) for x in leaves):
+            raise SerializationError("binary_seq items must be blob/ref values")
+        return leaves  # type: ignore[return-value]
+    raise UnknownKind(
+        f"unknown value tag {t!r} — this artifact may have been produced by a "
+        f"newer Peisinoe; upgrade the reader or regenerate the artifact"
+    )
 
 
 # --- content parts ----------------------------------------------------------
@@ -411,6 +426,12 @@ def _rnode_to_dict(n: RNode) -> dict[str, object]:
         }
     if isinstance(n, RInput):
         return {"kind": "rinput", "param": n.param, "node": _rnode_to_dict(n.node)}
+    if isinstance(n, RInputSeq):
+        return {
+            "kind": "rinput_seq",
+            "param": n.param,
+            "nodes": [_rnode_to_dict(x) for x in n.nodes],
+        }
     if isinstance(n, RUnit):
         return {
             "kind": "runit",
@@ -457,6 +478,14 @@ def _rnode_from_dict(d: object) -> RNode:
         )
     if kind == "rinput":
         return RInput(_str(d, "param"), _rleaf_from_dict(_get(d, "node")))
+    if kind == "rinput_seq":
+        raw_nodes = _get(d, "nodes")
+        if not isinstance(raw_nodes, list) or not raw_nodes:
+            raise SerializationError("rinput_seq nodes must be a non-empty list")
+        seq_leaves = tuple(_rnode_from_dict(x) for x in raw_nodes)
+        if not all(isinstance(x, (RBlob, RRef)) for x in seq_leaves):
+            raise SerializationError("rinput_seq nodes must be binary leaves")
+        return RInputSeq(_str(d, "param"), seq_leaves)  # type: ignore[arg-type]
     if kind == "runit":
         children = _get(d, "children")
         if not isinstance(children, list):

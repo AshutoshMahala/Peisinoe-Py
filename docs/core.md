@@ -185,6 +185,20 @@ r = unit.resolve({"photo": p.Blob("image/png", png_bytes)})
 r.materialize()[0].parts    # (Blob('image/png', …),)
 ```
 
+An `Input` hole also accepts an **ordered list** of `Blob`/`Ref` (variadic —
+"up to N reference images" is one param). One hole → N parts, list order
+preserved and hashed. The hole is the hole: 1 vs N values is the **same**
+`structure_hash` (count/order/content are instance data). Input value shapes,
+in full: `str`/`int` (text substitution), `Blob`/`Ref` (one binary),
+`[Blob | Ref, …]` (an ordered binary sequence, ≥ 1), `[str, …]` (`Arrange`
+key selection — `[]` included), and `sensitive(...)` around any of them.
+
+```python
+r1 = unit.resolve({"photo": [img_a]})
+r3 = unit.resolve({"photo": [img_a, img_b, img_c]})
+r1.structure_hash == r3.structure_hash   # True — one variant, any count
+```
+
 ### Mark and redact sensitive values
 
 ```python

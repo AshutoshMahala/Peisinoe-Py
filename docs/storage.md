@@ -77,6 +77,13 @@ tags: [safety]
 Hello {{name}}, priority help for the {{tier}} tier.
 ```
 
+`type:` is a **closed vocabulary** — `str`, `int`, `blob`, `ref` (anything else
+is an error). `blob`/`ref` are *placement directives*: a **standalone line**
+holding just `{{that_param}}` compiles to a typed `Input` hole (binary content
+goes there); an *inline* occurrence of a binary param is a load error, because
+bytes can never splice into text. Scalars and undeclared tokens behave exactly
+as above.
+
 ### Assemblies — one deployable prompt
 
 An **assembly** (`<name>.assembly.yaml`) is one deployable prompt (a call to a
@@ -199,6 +206,39 @@ parts:
     bind:
       question: "{{question}}"
 ```
+
+### Feed binaries: typed holes and lists
+
+A bare `.md` places binary content with a standalone-line hole; a `blob`/`ref`
+param accepts **one value or an ordered list** (variadic — e.g. FLUX's "up to
+8 reference images" is one param):
+
+```markdown
+---
+params:
+  refs:
+    type: blob
+---
+Style references, in priority order:
+
+{{refs}}
+```
+
+```python
+unit = pkg.unit("style_gallery")
+r1 = unit.resolve({"refs": [img_a]})
+r3 = unit.resolve({"refs": [img_a, img_b, img_c]})
+r1.structure_hash == r3.structure_hash   # True — 1-vs-N is ONE variant
+r1.instance_hash == r3.instance_hash     # False — count/order/content are instance data
+```
+
+The list's **order is hashed** ("the first image" means something); duplicates
+are legal; `Blob` and `Ref` can mix; `Ref` leaves stay lazy (`Deferred`) and
+hash by fingerprint without loading bytes. Named positions with *distinct*
+meanings (subject vs scene) should stay **separate named params** — the list
+is for homogeneous "N of a kind". In `unit.yaml`, place binaries with explicit
+`input:` sections as before. (Str lists remain `Arrange` key selections; `[]`
+keeps that meaning, so a variadic hole needs at least one value.)
 
 ### Version a unit or assembly
 
