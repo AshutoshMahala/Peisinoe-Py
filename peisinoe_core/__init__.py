@@ -24,7 +24,7 @@ Typical use::
 from __future__ import annotations
 
 from . import errors
-from .content import Blob, Content, Input, Ref, Scalar, Text, Value
+from .content import Blob, Content, Input, InputValue, Ref, Scalar, Text, Value
 from .hashing import HASHSPEC
 from .materialize import Deferred, Message, Part, materialize, materialize_text
 from .observe import (
@@ -64,6 +64,7 @@ __all__ = [
     "Event",
     "FileSource",
     "Input",
+    "InputValue",
     "Materialized",
     "Message",
     "MessageSpec",

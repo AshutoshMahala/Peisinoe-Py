@@ -12,9 +12,10 @@ Every part is frozen and exposes ``.sha``, the per-node Merkle primitive.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .errors import InvalidInputType, UnhashableContent
 from .hashing import hash_value
@@ -174,6 +175,19 @@ Content = Text | Blob | Ref | Input
 # A non-empty list of Blob/Ref is an ordered binary sequence — it fills one
 # Input hole as N ordered parts (variadic inputs, e.g. FLUX's "up to 8 refs").
 Value = Scalar | Blob | Ref | tuple[str, ...] | tuple[Blob | Ref, ...]
+#: What a CALLER may pass as an input or bind value: ``Value`` plus plain
+#: sequences (the documented spelling — ``[img_a, img_b]``; ``Sequence`` is
+#: covariant, so homogeneous ``list[Blob]`` etc. type-check). Normalized to the
+#: immutable tuple-only ``Value`` at the resolve/hash boundary; nothing
+#: downstream ever sees a list.
+InputValue = Scalar | Blob | Ref | Sequence[str] | Sequence[Blob | Ref]
+
+
+def normalize_value(v: InputValue) -> Value:
+    """Fold the caller spelling into ``Value``: any sequence becomes a tuple."""
+    if isinstance(v, (str, int, Blob, Ref)):
+        return v
+    return cast("Value", tuple(v))
 
 
 def value_canonical(v: object) -> dict[str, object]:
@@ -193,6 +207,6 @@ def value_canonical(v: object) -> dict[str, object]:
         return {"blob": v.sha}
     if isinstance(v, Ref):
         return {"ref": v.sha}
-    if isinstance(v, tuple):  # an Arrange key list
+    if isinstance(v, (tuple, list)):  # key list / binary sequence (list normalized)
         return {"list": [value_canonical(x) for x in v]}
     raise InvalidInputType(f"not a valid value type: {type(v).__name__}")

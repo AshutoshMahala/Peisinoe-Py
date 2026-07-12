@@ -64,11 +64,16 @@ def _parts(tmp_path: Path, body: str) -> list[object]:
     return list(section.parts)
 
 
+def _text(part: object) -> str:
+    assert isinstance(part, p.Text)
+    return part.text
+
+
 def test_blank_lines_survive_verbatim(tmp_path: Path) -> None:
     parts = _parts(tmp_path, "text\n\n{{brand_pdf}}\n\ntext")
     assert [type(x).__name__ for x in parts] == ["Text", "Input", "Text"]
-    assert parts[0].text == "text\n\n"  # type: ignore[union-attr]
-    assert parts[2].text == "\ntext"  # type: ignore[union-attr]
+    assert _text(parts[0]) == "text\n\n"
+    assert _text(parts[2]) == "\ntext"
 
 
 def test_hole_at_start_and_end(tmp_path: Path) -> None:
@@ -99,9 +104,8 @@ def test_scalar_standalone_line_stays_substitution(tmp_path: Path) -> None:
 
 def test_undeclared_token_stays_literal(tmp_path: Path) -> None:
     f = _md(tmp_path, "{{not_declared}}")
-    assert load_unit(f).resolve({"brand_pdf": PDF}).materialize()[0].parts[0].text == (
-        "{{not_declared}}"
-    )  # type: ignore[union-attr]
+    [msg] = load_unit(f).resolve({"brand_pdf": PDF}).materialize()
+    assert _text(msg.parts[0]) == "{{not_declared}}"
 
 
 def test_fenced_token_is_still_a_hole_documented(tmp_path: Path) -> None:
@@ -109,6 +113,33 @@ def test_fenced_token_is_still_a_hole_documented(tmp_path: Path) -> None:
     # substitution today) — a declared binary token in a fence is active
     parts = _parts(tmp_path, "```\n{{brand_pdf}}\n```")
     assert [type(x).__name__ for x in parts] == ["Text", "Input", "Text"]
+
+
+def test_embed_sharing_the_hole_line_is_inline_error(tmp_path: Path) -> None:
+    # Review regression: embeds compile BEFORE holes used to erase the physical
+    # line, letting `![a](a.png) {{x}}` masquerade as a standalone hole. Both
+    # orders must be the inline-binary error.
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\nx")
+    for body in ("![a](a.png) {{brand_pdf}}", "{{brand_pdf}} ![a](a.png)"):
+        with pytest.raises(ContentError):
+            load_unit(_md(tmp_path, body))
+
+
+def test_embed_and_hole_on_their_own_lines_are_legal(tmp_path: Path) -> None:
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\nx")
+    parts = _parts(tmp_path, "![a](a.png)\n{{brand_pdf}}")
+    assert "Blob" in [type(x).__name__ for x in parts]
+    assert "Input" in [type(x).__name__ for x in parts]
+
+
+def test_empty_body_with_declared_binary_stays_valid(tmp_path: Path) -> None:
+    # Review regression: declared-but-unplaced is check()-lint territory — an
+    # EMPTY file declaring a binary param must load (and silently drop, as the
+    # lint policy states), not crash on a zero-part section.
+    f = _md(tmp_path, "")
+    unit = load_unit(f)
+    [msg] = unit.resolve({"brand_pdf": PDF}).materialize()
+    assert msg.parts == ()  # the documented silent drop, unchanged
 
 
 # -- errors -----------------------------------------------------------------------

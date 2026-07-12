@@ -57,14 +57,16 @@ def media_type_for(suffix: str) -> str:
     return _MEDIA_TYPES.get(suffix.lower(), "application/octet-stream")
 
 
-def normalize_text(raw: str) -> str:
-    """CRLF/CR → LF, and strip trailing newlines."""
-    return raw.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+def read_parts(raw: str, *, root: Path, eof_strip: bool = True) -> tuple[Content, ...]:
+    """A content file's text → ordered ``Text``/``Blob`` parts in document order.
 
-
-def read_parts(raw: str, *, root: Path) -> tuple[Content, ...]:
-    """A content file's text → ordered ``Text``/``Blob`` parts in document order."""
-    text = normalize_text(raw)
+    ``eof_strip=False`` keeps trailing newlines — for compiling a *segment* of a
+    body (between binary holes), where a trailing newline is interior content;
+    the end-of-file strip is applied once to the whole body by the caller.
+    """
+    text = raw.replace("\r\n", "\n").replace("\r", "\n")
+    if eof_strip:
+        text = text.rstrip("\n")
     parts: list[Content] = []
     pos = 0
     for match in _EMBED_RE.finditer(text):

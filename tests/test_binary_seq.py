@@ -50,7 +50,8 @@ def test_blob_list_fills_hole_as_ordered_parts() -> None:
 
 
 def test_mixed_blob_ref_list_is_legal() -> None:
-    r = _unit("g").resolve({"g": [IMG1, REF]})
+    mixed: list[p.Blob | p.Ref] = [IMG1, REF]
+    r = _unit("g").resolve({"g": mixed})
     parts = r.materialize(policy="lazy")[0].parts
     assert any(isinstance(x, p.Blob) for x in parts)
     assert any(isinstance(x, p.Deferred) for x in parts)  # Ref stays lazy
@@ -79,7 +80,7 @@ def test_empty_list_is_still_empty_arrange() -> None:
 @pytest.mark.parametrize("bad", [["a", IMG1], [IMG1, 3], [["nested"]], [True]])
 def test_mixed_or_nested_lists_rejected(bad: list[object]) -> None:
     with pytest.raises(InvalidInputType):
-        _unit("g").resolve({"g": bad})
+        _unit("g").resolve({"g": bad})  # type: ignore[dict-item]  # invalid by design
 
 
 def test_binary_list_into_text_splice_rejected() -> None:
@@ -207,7 +208,8 @@ def _roundtrip(d: dict[str, object]) -> dict[str, object]:
 
 
 def test_resolved_artifact_roundtrip_with_binary_seq() -> None:
-    r = _unit("g").resolve({"g": [IMG1, REF]})
+    mixed: list[p.Blob | p.Ref] = [IMG1, REF]
+    r = _unit("g").resolve({"g": mixed})
     restored = p.ResolvedPrompt.from_dict(_roundtrip(r.to_dict()))
     assert restored.instance_hash == r.instance_hash
     assert restored.structure_hash == r.structure_hash

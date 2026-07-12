@@ -15,7 +15,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .content import Input, Value
+from .content import Input, InputValue, Value, normalize_value
 from .errors import (
     BuildValidationError,
     DuplicateParam,
@@ -189,7 +189,7 @@ class Unit:
 
     def resolve(
         self,
-        inputs: Mapping[str, Value | Sensitive] | None = None,
+        inputs: Mapping[str, InputValue | Sensitive] | None = None,
         *,
         observer: Observer | None = None,
     ) -> ResolvedPrompt:
@@ -213,7 +213,7 @@ class Unit:
         self,
         domains: Mapping[str, Sequence[Value]] | None = None,
         *,
-        base: Mapping[str, Value] | None = None,
+        base: Mapping[str, InputValue] | None = None,
         auto_selects: bool = True,
     ) -> list[ReachableConfig]:
         """Distinct *reachable* configurations, deduped by ``structure_hash``.
@@ -226,14 +226,14 @@ class Unit:
         """
         selects, arranges = _selectable_params(self, {})
         dom = _merge_domains(selects, domains, auto_selects)
-        base = dict(base or {})
-        _require_arrange_domains(arranges, dom, base)
+        nbase = {k: normalize_value(v) for k, v in (base or {}).items()}
+        _require_arrange_domains(arranges, dom, nbase)
         filler = {
             p.name: ""
             for p in self.params
-            if p.default is None and p.name not in dom and p.name not in base
+            if p.default is None and p.name not in dom and p.name not in nbase
         }
-        return _reachable(self.resolve, dom, base, filler)
+        return _reachable(self.resolve, dom, nbase, filler)
 
     def to_dict(self) -> dict[str, object]:
         from .serialize import unit_to_dict
@@ -262,12 +262,14 @@ class MessageSpec:
         self,
         role: Role,
         unit: Unit,
-        bind: Mapping[str, Value] | None = None,
+        bind: Mapping[str, InputValue] | None = None,
         markers: Markers | None = None,
     ) -> None:
         self.role: Role = role
         self.unit = unit
-        self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
+        self.bind: Mapping[str, Value] = MappingProxyType(
+            {k: normalize_value(v) for k, v in (bind or {}).items()}
+        )
         self.markers: Markers = _freeze_markers(markers, f"MessageSpec[{role}]")  # never hashed
         validate_bind_coverage(unit, self.bind, who=f"MessageSpec[{role}]")
 
@@ -331,7 +333,7 @@ class Assembly:
 
     def resolve(
         self,
-        inputs: Mapping[str, Value | Sensitive] | None = None,
+        inputs: Mapping[str, InputValue | Sensitive] | None = None,
         *,
         observer: Observer | None = None,
     ) -> ResolvedPrompt:
@@ -359,7 +361,7 @@ class Assembly:
         self,
         domains: Mapping[str, Sequence[Value]] | None = None,
         *,
-        base: Mapping[str, Value] | None = None,
+        base: Mapping[str, InputValue] | None = None,
         auto_selects: bool = True,
     ) -> list[ReachableConfig]:
         """Distinct reachable configurations of the assembly (see ``Unit``)."""
@@ -376,10 +378,10 @@ class Assembly:
                 if isinstance(expr, str):
                     referenced.update(extract_placeholders(expr))
         dom = _merge_domains(selects, domains, auto_selects)
-        base = dict(base or {})
-        _require_arrange_domains(arranges, dom, base)
-        filler = {n: "" for n in referenced if n not in dom and n not in base}
-        return _reachable(self.resolve, dom, base, filler)
+        nbase = {k: normalize_value(v) for k, v in (base or {}).items()}
+        _require_arrange_domains(arranges, dom, nbase)
+        filler = {n: "" for n in referenced if n not in dom and n not in nbase}
+        return _reachable(self.resolve, dom, nbase, filler)
 
     def to_dict(self) -> dict[str, object]:
         from .serialize import assembly_to_dict

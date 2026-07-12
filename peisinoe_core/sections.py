@@ -17,7 +17,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .content import Content, Scalar, Text, Value, value_canonical
+from .content import Content, InputValue, Scalar, Text, Value, normalize_value, value_canonical
 from .errors import UnboundChildParam, UnknownCaseDefault, name_hint
 from .hashing import hash_value
 
@@ -149,14 +149,16 @@ class Child:
         self,
         name: str,
         unit: Unit,
-        bind: dict[str, Value] | None = None,
+        bind: Mapping[str, InputValue] | None = None,
         tags: Sequence[str] = (),
     ) -> None:
         if not name:
             raise ValueError("Child section name must be non-empty")
         self.name = name
         self.unit = unit
-        self.bind: Mapping[str, Value] = MappingProxyType(dict(bind or {}))
+        self.bind: Mapping[str, Value] = MappingProxyType(
+            {k: normalize_value(v) for k, v in (bind or {}).items()}
+        )
         self.tags: tuple[str, ...] = tuple(tags)  # opaque labels; never hashed
         validate_bind_coverage(unit, self.bind, who=f"Child {name!r}")
 

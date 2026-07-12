@@ -73,10 +73,11 @@ def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> U
     """
     front, body = split_front_matter(read_text_file(file))
     fm = parse_front_matter(front, parse) if front is not None else FrontMatter()
-    parts = read_parts(body, root=file.parent)
     binary = {n for n, t in (fm.param_types or {}).items() if t in ("blob", "ref")}
     if binary:
-        parts = _place_binary_holes(parts, binary, file)
+        parts = _compile_with_holes(body, binary, file)
+    else:
+        parts = read_parts(body, root=file.parent)
     name = check_name(fm.name or default_name, "unit name")
     section = Static(name, *parts, tags=fm.tags)
     params: Sequence[Param | str] = (
@@ -89,10 +90,40 @@ def _load_content_file(file: Path, default_name: str, parse: Parser | None) -> U
 _HSPACE = " \t\v\f"
 
 
-def _place_binary_holes(
-    parts: tuple[Content, ...], binary: set[str], file: Path
-) -> tuple[Content, ...]:
-    """Compile standalone-line binary ``{{tokens}}`` into ``Input`` parts.
+def _compile_with_holes(body: str, binary: set[str], file: Path) -> tuple[Content, ...]:
+    """Compile a body with declared binary params: holes first, embeds second.
+
+    Hole recognition runs on the RAW body, so physical lines are still intact —
+    an ``![embed](…)`` and a binary token sharing one line can never masquerade
+    as a standalone hole (the raw segment keeps the token, and the inline scan
+    below rejects it at the file). Embeds compile per text segment afterwards.
+    """
+    parts: list[Content] = []
+    # the end-of-file newline strip applies ONCE to the whole body; segment
+    # boundaries are interior, where trailing newlines are real content
+    for seg in _split_hole_segments(body.rstrip("\n"), binary):
+        if isinstance(seg, Input):
+            parts.append(seg)
+            continue
+        inline = sorted(set(extract_placeholders(seg)) & binary)
+        if inline:  # a binary token NOT alone on its line → invalid template
+            raise ContentError(
+                f"{file.name}: binary param {inline[0]!r} is embedded in text — "
+                f"a blob/ref param is placed on a standalone line "
+                f"({{{{{inline[0]}}}}} alone on its own line)",
+                path=str(file),
+                fields={"param": inline[0]},
+            )
+        parts.extend(read_parts(seg, root=file.parent, eof_strip=False))
+    if not parts:
+        # An empty body that merely DECLARES a binary param stays a valid unit
+        # (declared-but-unplaced is check()-lint territory, never a load error).
+        return read_parts(body, root=file.parent)
+    return tuple(parts)
+
+
+def _split_hole_segments(body: str, binary: set[str]) -> list[str | Input]:
+    """Split the raw body at hole lines → text segments and ``Input`` parts.
 
     A *hole line* is a physical line whose content, after stripping horizontal
     whitespace, is exactly one placeholder (the core's ``whole_placeholder`` —
@@ -100,17 +131,7 @@ def _place_binary_holes(
     naming a ``blob``/``ref``-typed param. The hole line and its own newline are
     consumed; all other text — blank lines included — stays verbatim.
     """
-    out: list[Content] = []
-    for part in parts:
-        if not isinstance(part, Text) or part.raw:
-            out.append(part)
-            continue
-        out.extend(_split_hole_lines(part, binary, file))
-    return tuple(out)
-
-
-def _split_hole_lines(part: Text, binary: set[str], file: Path) -> list[Content]:
-    pieces: list[Content] = []
+    segs: list[str | Input] = []
     buf: list[str] = []
 
     def flush(*, terminated: bool) -> None:
@@ -118,30 +139,18 @@ def _split_hole_lines(part: Text, binary: set[str], file: Path) -> list[Content]
             return
         text = "\n".join(buf) + ("\n" if terminated else "")
         if text:
-            pieces.append(Text(text, raw=part.raw))
+            segs.append(text)
         buf.clear()
 
-    for line in part.text.split("\n"):
+    for line in body.split("\n"):
         hole = whole_placeholder(line.strip(_HSPACE))
         if hole is not None and hole in binary:
             flush(terminated=True)  # the pre-text keeps its final newline
-            pieces.append(Input(hole))
+            segs.append(Input(hole))
             continue
         buf.append(line)
-    flush(terminated=False)  # end of part: no trailing separator to restore
-
-    for piece in pieces:  # any remaining binary token is inline → invalid template
-        if isinstance(piece, Text):
-            inline = sorted(set(extract_placeholders(piece.text)) & binary)
-            if inline:
-                raise ContentError(
-                    f"{file.name}: binary param {inline[0]!r} is embedded in text — "
-                    f"a blob/ref param is placed on a standalone line "
-                    f"({{{{{inline[0]}}}}} alone on its own line)",
-                    path=str(file),
-                    fields={"param": inline[0]},
-                )
-    return pieces
+    flush(terminated=False)  # end of body: no trailing separator to restore
+    return segs
 
 
 def _inferred_params(parts: tuple[Content, ...]) -> tuple[str, ...]:

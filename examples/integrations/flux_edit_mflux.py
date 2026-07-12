@@ -71,7 +71,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--subject", required=True, help="subject image (png)")
     ap.add_argument("--scene", required=True, help="scene image (png)")
-    ap.add_argument("--gallery", nargs="*", default=[], help="style refs (0..N png)")
+    ap.add_argument(
+        "--gallery",
+        nargs="*",
+        default=[],
+        help="style reference images; if omitted, the SUBJECT image is reused "
+        "as the style reference (the assembly's gallery hole needs >= 1 value)",
+    )
     ap.add_argument("--engine", choices=("kontext", "flux2-edit"), default="flux2-edit")
     ap.add_argument("--out", default="edited.png")
     ap.add_argument("--seed", type=int, default=42)
@@ -79,12 +85,17 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="print the command, don't run")
     args = ap.parse_args()
 
+    gallery = [_png(g) for g in args.gallery]
+    if not gallery:  # a binary hole needs >= 1 value — say so, don't be silent
+        print("no --gallery given; reusing the subject image as the style reference")
+        gallery = [_png(args.subject)]
+
     edit = load(PKG)["edit"]
     resolved = edit.resolve(
         {
             "subject": _png(args.subject),
             "scene": _png(args.scene),
-            "style_refs": [_png(g) for g in args.gallery] or [_png(args.subject)],
+            "style_refs": gallery,
             "brand_pdf": Ref("application/pdf", "s3://brand/guide.pdf", fingerprint="c" * 64),
         }
     )

@@ -24,7 +24,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .canonical import canonical_encode
-from .content import Blob, Input, Ref, Segment, Text, Value
+from .content import Blob, Input, InputValue, Ref, Segment, Text, Value, normalize_value
 from .errors import (
     InputValidationError,
     InvalidInputType,
@@ -207,14 +207,15 @@ def _is_binary_tuple(value: tuple[object, ...]) -> bool:
     return bool(value) and all(isinstance(x, (Blob, Ref)) for x in value)
 
 
-def _to_scope_value(value: Value, param: str | None, tainted: bool) -> ScopeValue:
+def _to_scope_value(value: InputValue, param: str | None, tainted: bool) -> ScopeValue:
     """Wrap a raw input/default value as a scope value."""
+    value = normalize_value(value)  # caller lists -> immutable tuples
     if isinstance(value, (Blob, Ref)):
         return _Binary(value, tainted)
     if isinstance(value, tuple):
         if _is_binary_tuple(value):
-            return _BinarySeq(value, tainted)  # type: ignore[arg-type]
-        return _Seq(value)  # type: ignore[arg-type]  # an Arrange key list
+            return _BinarySeq(value, tainted)
+        return _Seq(value)  # an Arrange key list
     return (Segment(str(value), tainted, param),)
 
 
@@ -297,7 +298,7 @@ def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
     return tuple(segs)
 
 
-def _resolve_bind_value(expr: Value, scope: Scope, path: str) -> ScopeValue:
+def _resolve_bind_value(expr: InputValue, scope: Scope, path: str) -> ScopeValue:
     """Resolve a bind expression to a scope value, taint carried in the spans.
 
     A whole-placeholder forwards the value intact (its segments keep their
@@ -317,9 +318,9 @@ def _resolve_bind_value(expr: Value, scope: Scope, path: str) -> ScopeValue:
     return _to_scope_value(expr, None, False)  # a literal Blob/Ref/scalar bind value
 
 
-def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, Value], set[str]]:
+def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, InputValue], set[str]]:
     """Strip :class:`Sensitive` wrappers, returning bare inputs + their names."""
-    out: dict[str, Value] = {}
+    out: dict[str, InputValue] = {}
     wrapped: set[str] = set()
     for k, v in inputs.items():
         if isinstance(v, Sensitive):
@@ -457,7 +458,7 @@ class _Resolver:
 
 
 def _validate_inputs(
-    param_names: set[str], required: set[str], inputs: Mapping[str, Value], where: str
+    param_names: set[str], required: set[str], inputs: Mapping[str, InputValue], where: str
 ) -> dict[str, Value]:
     """Validate inputs, collecting *all* problems (unknown / wrong-type / missing).
 

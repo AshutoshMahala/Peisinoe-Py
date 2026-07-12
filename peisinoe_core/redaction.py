@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .canonical import canonical_encode
-from .content import Value, value_canonical
+from .content import InputValue, value_canonical
 from .hashing import node_hash
 
 
@@ -33,10 +33,10 @@ class Sensitive:
     (substitution, hashing, materialization) ever carries a wrapper.
     """
 
-    value: Value
+    value: InputValue
 
 
-def sensitive(value: Value) -> Sensitive:
+def sensitive(value: InputValue) -> Sensitive:
     """Mark ``value`` sensitive for this resolve call — the call-time front door.
 
     Use for *contextual* sensitivity ("this value, this time"). For data that
@@ -53,7 +53,7 @@ class RedactionContext:
     richer strategies (partial masks, per-field policy, binary handling).
     """
 
-    value: Value
+    value: InputValue
     kind: str  # "text" | "blob" | "ref"
     param: str | None = None
     media_type: str | None = None
