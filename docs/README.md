@@ -8,7 +8,7 @@ By what you want to do:
 - **Evaluate variants and measure coverage** → [Evals](evals.md).
 - **Look up exact behavior** → [reference/](reference/): the
   [package format](reference/storage-schema.md),
-  [error codes](reference/errors.md), and the
+  [diagnostics](reference/diagnostics.md), and the
   [compatibility contract](reference/compatibility.md).
 
 In more detail:

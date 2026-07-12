@@ -26,3 +26,10 @@ def test_example_runs(script: Path) -> None:
 def test_storage_example_runs(script: Path) -> None:
     pytest.importorskip("yaml")  # the loader's default parser (the [storage] extra)
     runpy.run_path(str(script), run_name="__main__")
+
+
+def test_observability_bridge_runs() -> None:
+    # the one integration example that needs no model/service — keep it green
+    pytest.importorskip("yaml")
+    runpy.run_path(str(_EXAMPLES / "integrations" / "observability_logging.py"),
+                   run_name="__main__")

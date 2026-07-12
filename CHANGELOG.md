@@ -20,8 +20,9 @@ First release. Three layers, knowledge flowing downward only:
   undeclared tokens are literal).
 - **Two-hash identity** — `structure_hash` (the variant; values excluded),
   `instance_hash` (values included), `full_version()` (the whole template
-  space). Deterministic across processes and languages; locked by golden
-  vectors (`testvectors/core.json`, `HASHSPEC = 1`).
+  space). Defined by a canonical encoding and locked by golden vectors
+  (`testvectors/core.json`, `HASHSPEC = 1`) so other implementations can
+  reproduce them.
 - **Multimodal inputs** — a binary (`Blob`/`Ref`) fills an `Input` hole; an
   **ordered list of binaries** fills one hole as N parts (variadic — "up to 8
   reference images" is one param). 1-vs-N values share `structure_hash`; count,

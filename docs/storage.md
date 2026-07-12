@@ -314,8 +314,8 @@ pkg.unit("Disclaimer#f3a9c1d2")   # verify full_version() (8+ hex prefix ok)
   path (for tests and the trivial one-file case); prefer `load(...)`.
 - **[Package format](reference/storage-schema.md)** — exact accepted keys,
   types, lexical rules, and the addressing grammar, as tables.
-- **[Error codes](reference/errors.md)** — every `peisinoe:E.Load.*`
-  diagnostic. Validation the core owns (bind coverage, missing fingerprints,
+- **[Diagnostics](reference/diagnostics.md)** — every `peisinoe:E.Load.*`
+  code, plus the WDP format and severities. Validation the core owns (bind coverage, missing fingerprints,
   cycles) surfaces from the core with `E.Build.*` / `E.Resolve.*` codes.
 - **[Compatibility contract](reference/compatibility.md)** — hashing and
   artifact stability rules.

@@ -114,3 +114,66 @@ def test_valid_fingerprint_accepted(tmp_path: Path) -> None:
         "sections:\n  - name: s\n    ref:\n      media_type: image/png\n"
         f"      uri: s3://b/x\n      fingerprint: \"{'a' * 64}\"\n",
     )
+
+
+# -- falsy is not "absent": only YAML null means empty -------------------------
+
+
+@pytest.mark.parametrize("falsy", ["false", "0", '""', "[]"])
+def test_falsy_params_container_rejected(tmp_path: Path, falsy: str) -> None:
+    with pytest.raises(ManifestError):
+        _unit(tmp_path, f"params: {falsy}\nsections:\n  - name: s\n    text: hi\n")
+
+
+@pytest.mark.parametrize("falsy", ["false", "0", '""', "[]"])
+def test_falsy_param_detail_rejected(tmp_path: Path, falsy: str) -> None:
+    with pytest.raises(ManifestError):
+        _unit(tmp_path, f"params:\n  x: {falsy}\nsections:\n  - name: s\n    text: hi\n")
+
+
+def test_null_params_and_null_detail_are_empty(tmp_path: Path) -> None:
+    # explicit YAML null is the documented shorthand for "empty"
+    unit = _unit(tmp_path, "params:\nsections:\n  - name: s\n    text: hi\n")
+    assert unit.params == ()  # type: ignore[attr-defined]
+    (tmp_path / "b").mkdir()
+    unit2 = _unit(
+        tmp_path / "b",
+        "params:\n  x:\nsections:\n  - name: s\n    text: '{{x}}'\n",
+    )
+    assert [pa.name for pa in unit2.params] == ["x"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("falsy", ["false", "0", '""', "[]"])
+def test_falsy_assembly_params_and_imports_rejected(tmp_path: Path, falsy: str) -> None:
+    from peisinoe_tools.storage import load
+
+    pkg = tmp_path / "p.prompt"
+    pkg.mkdir()
+    (pkg / "u.md").write_text("hi")
+    (pkg / "a.assembly.yaml").write_text(
+        f"params: {falsy}\nparts:\n  - name: s\n    unit: u\n"
+    )
+    with pytest.raises(ManifestError):
+        load(pkg)["a"]
+
+    pkg2 = tmp_path / "q.prompt"
+    pkg2.mkdir()
+    (pkg2 / "u.md").write_text("hi")
+    (pkg2 / "index.yaml").write_text(f"imports: {falsy}\n")
+    with pytest.raises(ManifestError):
+        load(pkg2)
+
+
+# -- paths only go down ---------------------------------------------------------
+
+
+def test_dotdot_rejected_even_when_non_escaping(tmp_path: Path) -> None:
+    from peisinoe_tools.storage.errors import PathEscape
+
+    u = tmp_path / "u"
+    (u / "sub").mkdir(parents=True)
+    (u / "a.md").write_text("hi")
+    (u / "unit.yaml").write_text("sections:\n  - name: s\n    include: sub/../a.md\n")
+    with pytest.raises(PathEscape) as exc:
+        load_unit(u)
+    assert "only go down" in str(exc.value)

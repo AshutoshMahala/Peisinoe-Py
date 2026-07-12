@@ -296,7 +296,8 @@ zero-setup library examples are in [`examples/evals/`](../examples/evals/)).
 
 ## Reference
 
-- **[Error codes](reference/errors.md)** and the
+- **[Diagnostics](reference/diagnostics.md)** (including the plan's `W`
+  warnings) and the
   **[compatibility contract](reference/compatibility.md)** apply to the eval
   layer's identities as well.
 - The public Python surface is `peisinoe_tools.evals.__all__`; each symbol

@@ -49,11 +49,11 @@ class ParserUnavailable(StorageError):
 
 
 class PathEscape(StorageError):
-    """``E.Load.Path.DENIED`` — a path escapes the unit-bundle root."""
+    """``E.Load.Path.DENIED`` — absolute, contains ``..``, or escapes the root."""
 
     primary = "Path"
     sequence = Sequence.DENIED
-    _summary = "a path escapes the bundle root"
+    _summary = "path is absolute, contains '..', or escapes the bundle root"
 
 
 class FileMissing(StorageError):

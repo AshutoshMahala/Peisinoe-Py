@@ -1,54 +1,39 @@
 # Peisinoe
 
-**Deterministic, content-addressed prompt composition — with a structure-aware eval layer.**
+**Prompt composition with explicit variants and deterministic identity.**
 
-Peisinoe builds prompts from typed, immutable values — in Python, or authored as
-files on disk and **loaded by name** — and gives every resolved prompt a
-content hash defined by a canonical encoding, with golden vectors so other
-implementations can reproduce it. Because the prompt's
-*structure* is explicit, you can enumerate its variants, target evals at them, and
-measure which parts your tests actually exercise.
+Peisinoe is a Python library for building prompts from reusable, typed parts —
+text and binary alike. Parts can be combined, selected, and ordered
+declaratively, so feature flags, A/B variants, and other prompt experiments
+remain part of the prompt definition rather than being scattered through
+application code.
 
-It **produces prompts and scores their outputs.** The core never calls a model;
-the eval layer calls a bring-your-own `Model` you pass in and scores what it
-returns. Provider execution stays outside the library, so composition and identity
-never depend on a provider SDK — and a prompt with a deterministic identity
-can be attributed, cached, compared for identity, and targeted by evals. Zero runtime
-dependencies.
+Prompts can be authored in Markdown and YAML packages and loaded by name, or
+constructed directly in Python. Resolving a prompt binds its inputs and
+produces model-ready messages together with deterministic identities for the
+selected structure and the exact filled instance. Recorded alongside a model's
+output, they identify exactly which composition produced it.
 
-## The problem
+The eval layer uses the same structure to enumerate reachable variants, target
+them, and report coverage. Model execution stays in the application through a
+small bring-your-own `Model` interface; the core has zero runtime dependencies.
 
-A prompt is usually a string. Fine — until you have many (feature flags, A/B
-variants, tiers, few-shot permutations), and then you can't answer:
+## Why it exists
 
-- *Which exact prompt produced this result?*
-- *Did my evals exercise the `pro` branch, or only `free`?*
-- *Did "the same eval" change, or just the model?*
+Prompt iteration often changes both content and the logic that selects or
+combines it. When that content and logic live inside application code,
+experiments can require edits across unrelated code paths, variants are harder
+to exercise systematically, and the exact prompt used for a result may be
+difficult to reconstruct.
 
-Peisinoe answers these by treating a prompt as a **branching program** with a
-**content-addressed identity**, not a flat string.
+Peisinoe keeps prompt source and composition separate from application flow.
+Variants remain explicit, reusable parts can be shared, and each resolution
+carries a content-derived identity.
 
 ## A taste
 
-Compose a prompt; get its identity:
-
-```python
-import peisinoe_core as p
-
-support = p.Unit("support", params=("tier",), sections=(
-    p.Static("hi", "Hello!"),
-    p.Select("policy", on="tier", cases={
-        "free": p.Static("f", "Basic help."),
-        "pro":  p.Static("pp", "Priority help.", tags=("safety",)),
-    }, default="free"),
-))
-r = support.resolve({"tier": "pro"})
-r.structure_hash   # the variant (values excluded) — your attribution key
-r.materialize()    # typed, role-tagged Messages of typed Parts
-```
-
-Or author prompts as files and **load them by name** — application code loads
-a package once, then addresses assemblies and units by name:
+Author prompts as files and **load them by name** — application code loads a
+package once, then addresses assemblies and units by name:
 
 ```text
 support.prompt/              # a package (a ".prompt" folder)
@@ -63,6 +48,23 @@ from peisinoe_tools.storage import load
 pkg = load("support.prompt")                      # point at the folder once
 prompt = pkg["triage"]                            # get the assembly by name
 prompt.resolve({"tier": "pro", "question": "…"}).materialize()
+```
+
+The same structures can be constructed directly in Python:
+
+```python
+import peisinoe_core as p
+
+support = p.Unit("support", params=("tier",), sections=(
+    p.Static("hi", "Hello!"),
+    p.Select("policy", on="tier", cases={
+        "free": p.Static("f", "Basic help."),
+        "pro":  p.Static("pp", "Priority help.", tags=("safety",)),
+    }, default="free"),
+))
+r = support.resolve({"tier": "pro"})
+r.structure_hash   # the variant (values excluded) — your attribution key
+r.materialize()    # typed, role-tagged Messages of typed Parts
 ```
 
 A loaded unit compiles to the same identity as the hand-built one
@@ -107,7 +109,7 @@ A binary hole also takes an **ordered list** (`[img_a, img_b, img_c]` — FLUX's
 
 ## Design model
 
-Peisinoe inverts a few common defaults:
+Peisinoe uses the following model:
 
 - **Prompt as a *program*, not a string** — it branches, and the branch space is
   enumerable.

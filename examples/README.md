@@ -36,6 +36,14 @@ python examples/integrations/mlx_local.py            # in-process MLX        (pi
 python examples/integrations/anthropic_sdk.py        # Anthropic SDK         (pip install anthropic + API key)
 python examples/integrations/diffusiongemma_mlx.py   # a DIFFUSION text model (mlx-vlm; non-autoregressive)
 python examples/integrations/multimodal_agent_mlx.py # an agent returning text + a real image (mlx-lm + mflux)
+python examples/integrations/image_edit_mflux.py     # image + instruction -> edited image (mflux / FLUX.2)
+python examples/integrations/flux_edit_mflux.py      # multi-reference image edit from flux_edit.prompt (mflux)
+```
+
+One integration needs no model at all and runs everywhere:
+
+```bash
+python examples/integrations/observability_logging.py  # bridge Observer events + diagnostics to YOUR logger
 ```
 
 The last two show the design isn't text-only or autoregressive-only: a diffusion

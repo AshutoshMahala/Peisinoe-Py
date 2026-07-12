@@ -82,7 +82,8 @@ def load_manifest_unit(
     check_name(name, "unit name")
     raw_joiner = data.get("joiner")
     joiner = require_str(raw_joiner, "unit.yaml 'joiner'") if raw_joiner is not None else "\n\n"
-    params, _ = build_params(data.get("params") or {})  # L3 places binaries via input:
+    raw_params = data.get("params")
+    params, _ = build_params({} if raw_params is None else raw_params)
     raw_markers = data.get("markers")
     markers = build_markers(raw_markers, "unit.yaml") if raw_markers is not None else None
     sections = _build_sections(data.get("sections"), folder, parse, resolve_ref)

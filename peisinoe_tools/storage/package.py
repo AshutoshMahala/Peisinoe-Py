@@ -218,7 +218,8 @@ class Package:
             for role in extensions:
                 check_name(role, "role")
             self._roles |= set(extensions)
-        self._imports = self._parse_imports(data.get("imports") or {})
+        raw_imports = data.get("imports")
+        self._imports = self._parse_imports({} if raw_imports is None else raw_imports)
 
     def _parse_imports(self, spec: object) -> dict[str, _Import]:
         if not isinstance(spec, dict):
@@ -429,7 +430,8 @@ class Package:
         if not isinstance(parts, list) or not parts:
             raise ManifestError(f"{path.name} 'parts' must be a non-empty list", path=str(path))
         messages = tuple(self._build_part(part, path) for part in parts)
-        params, _ = build_params(data.get("params") or {})  # types annotate only here
+        raw_params = data.get("params")
+        params, _ = build_params({} if raw_params is None else raw_params)
         if params:
             # An assembly's inputs are INFERRED from binds; params only annotate
             # them — a declared param no bind references is an authoring mistake.

@@ -236,8 +236,8 @@ unit.full_version()  # did the whole template change?
 
 ## Reference
 
-- **[Error codes](reference/errors.md)** — every coded diagnostic
-  (`peisinoe:E.<Component>.<Primary>.<NNN>`), by class.
+- **[Diagnostics](reference/diagnostics.md)** — the WDP code format, severities,
+  sequence vocabulary, and every error/warning code by class.
 - **[Compatibility contract](reference/compatibility.md)** — what is hashed,
   golden vectors, `HASHSPEC`, artifact schema policy.
 - The public Python surface is `peisinoe_core.__all__`; each symbol carries a

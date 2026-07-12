@@ -66,12 +66,14 @@ Allowed keys:
 
 ## `params` (same schema in front-matter, `unit.yaml`, and assembly manifests)
 
-`params:` is a mapping keyed by param name. Each value is empty (= required
-str) or a mapping:
+`params:` is a mapping keyed by param name. Each value is YAML null (= a
+required str) or a mapping. **Only null means empty**: a present-but-falsy
+value (`false`, `0`, `""`, `[]`) is a shape error, for `params:` itself and
+for each entry. The same rule applies to `imports:` in `index.yaml`.
 
 | Key | Type | Rules |
 |---|---|---|
-| `type` | one of `str`, `int`, `blob`, `ref` | closed vocabulary; anything else is an error. `blob`/`ref` are *placement directives* (below), not runtime constraints — a `ref`-declared hole accepts a `Blob` value and vice versa |
+| `type` | one of `str`, `int`, `blob`, `ref` | closed vocabulary; anything else is an error. `type` controls default coercion and, in Markdown front-matter, binary-hole compilation (below). Core params are **value-driven**: declared types are not enforced against runtime inputs — `type: int` does not reject a string at `resolve()`, and a `ref`-declared hole accepts a `Blob`. `unit.yaml` places binaries explicitly with `input:` |
 | `default` | str or int | coerced per `type` (bools rejected — quote `on`/`off`); **forbidden for `blob`/`ref`** |
 | `sensitive` | bool | taints the bound value; never hashed |
 

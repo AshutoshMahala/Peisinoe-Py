@@ -144,7 +144,7 @@ def build_params(spec: object) -> tuple[tuple[Param, ...], dict[str, str]]:
     types: dict[str, str] = {}
     for raw_name, raw_detail in spec.items():
         pname = require_str(raw_name, "param name")
-        detail = raw_detail or {}
+        detail = {} if raw_detail is None else raw_detail  # null = empty; False/0/'' are NOT
         if not isinstance(detail, dict):
             raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
         unknown = set(map(str, detail)) - _PARAM_DETAIL_KEYS

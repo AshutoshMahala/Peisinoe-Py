@@ -142,15 +142,31 @@ def _prose_only(markdown: str) -> str:
     return re.sub(r"`[^`]*`", "", no_fences)
 
 
+def _anchors(markdown: str) -> set[str]:
+    """GitHub-style anchors for every heading (lowercase, punctuation dropped)."""
+    out = set()
+    for m in re.finditer(r"^#+\s+(.*)$", markdown, re.MULTILINE):
+        text = re.sub(r"`([^`]*)`", r"\1", m.group(1))  # code spans keep their text
+        slug = re.sub(r"[^\w\s-]", "", text.lower()).strip().replace(" ", "-")
+        out.add(slug)
+    return out
+
+
 @pytest.mark.parametrize("doc", PUBLIC_DOCS, ids=lambda p: str(p.relative_to(REPO)))
 def test_local_markdown_links_resolve(doc: Path) -> None:
     for target in _LINK_RE.findall(_prose_only(doc.read_text())):
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+        if target.startswith(("http://", "https://", "mailto:")):
             continue
-        rel = target.split("#", 1)[0]
-        if not rel:
-            continue
-        assert (doc.parent / rel).exists(), f"{doc.name}: broken link -> {target}"
+        rel, _, anchor = target.partition("#")
+        if rel:
+            dest = doc.parent / rel
+            assert dest.exists(), f"{doc.name}: broken link -> {target}"
+        else:
+            dest = doc
+        if anchor and dest.suffix == ".md":
+            assert anchor in _anchors(dest.read_text()), (
+                f"{doc.name}: broken anchor -> {target}"
+            )
 
 
 def test_reference_docs_are_linked_from_the_index() -> None:
@@ -163,7 +179,7 @@ _ROW_RE = re.compile(r"^\| `(\w+)` \| `(peisinoe:E\.[\w.]+|E\.[\w.]+)` \|", re.M
 
 
 def test_error_reference_matches_live_classes() -> None:
-    """Every row in docs/reference/errors.md must match the real class + code,
+    """Every E-row in docs/reference/diagnostics.md must match the real class + code,
     and every coded public error class must have a row."""
     import peisinoe_core.errors as core_errors
     import peisinoe_tools.storage.errors as storage_errors
@@ -185,12 +201,12 @@ def test_error_reference_matches_live_classes() -> None:
         return out
 
     live = live_codes(core_errors) | live_codes(storage_errors)
-    doc = (REPO / "docs" / "reference" / "errors.md").read_text()
+    doc = (REPO / "docs" / "reference" / "diagnostics.md").read_text()
     documented = {name: code.removeprefix("peisinoe:") for name, code in _ROW_RE.findall(doc)}
 
-    assert documented, "no rows parsed from errors.md — table format changed?"
+    assert documented, "no rows parsed from diagnostics.md — table format changed?"
     for name, code in documented.items():
-        assert name in live, f"errors.md documents {name}, which does not exist"
+        assert name in live, f"diagnostics.md documents {name}, which does not exist"
         assert live[name] == code, f"{name}: doc says {code}, code says {live[name]}"
     missing = set(live) - set(documented)
-    assert not missing, f"coded error classes missing from errors.md: {sorted(missing)}"
+    assert not missing, f"coded error classes missing from diagnostics.md: {sorted(missing)}"
