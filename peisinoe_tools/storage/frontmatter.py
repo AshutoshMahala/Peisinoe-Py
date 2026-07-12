@@ -44,8 +44,9 @@ class FrontMatter:
 def split_front_matter(raw: str) -> tuple[str | None, str]:
     """Split a leading ``---`` … ``---`` block off ``raw`` → ``(front, body)``.
 
-    A file whose first non-empty line is ``---`` is treated as having front-matter
-    (Jekyll/Hugo convention); an opened-but-never-closed block is an error.
+    A file whose FIRST line is ``---`` is treated as having front-matter (the
+    Jekyll/Hugo convention — a leading blank line makes the whole file body);
+    an opened-but-never-closed block is an error.
     """
     raw = raw.lstrip("﻿")  # a UTF-8 BOM is an encoding artifact, never content
     text = raw.replace("\r\n", "\n").replace("\r", "\n")

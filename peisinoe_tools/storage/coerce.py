@@ -127,6 +127,7 @@ def require_str(value: object, what: str) -> str:
 #: type is a coded error — under type-driven compilation a typo like ``reff``
 #: would otherwise silently keep the param textual, inverting the author's intent.
 _PARAM_TYPES = frozenset({"str", "int", "blob", "ref"})
+_PARAM_DETAIL_KEYS = frozenset({"type", "default", "sensitive"})
 
 
 def build_params(spec: object) -> tuple[tuple[Param, ...], dict[str, str]]:
@@ -146,6 +147,12 @@ def build_params(spec: object) -> tuple[tuple[Param, ...], dict[str, str]]:
         detail = raw_detail or {}
         if not isinstance(detail, dict):
             raise ManifestError(f"param {pname!r} must be a mapping (or empty for a required str)")
+        unknown = set(map(str, detail)) - _PARAM_DETAIL_KEYS
+        if unknown:
+            raise ManifestError(
+                f"param {pname!r}: unknown key(s) {sorted(unknown)} — "
+                f"a param is {{type, default, sensitive}}"
+            )
         type_name = require_str(detail.get("type", "str"), f"param {pname!r} 'type'")
         if type_name not in _PARAM_TYPES:
             raise ManifestError(
@@ -158,5 +165,11 @@ def build_params(spec: object) -> tuple[tuple[Param, ...], dict[str, str]]:
             if type_name in ("blob", "ref"):
                 raise ManifestError(f"binary param {pname!r} may not have a default")
             default = coerce_default(default, type_name, pname)
-        out.append(Param(pname, default=default, sensitive=bool(detail.get("sensitive", False))))
+        raw_sensitive = detail.get("sensitive", False)
+        if not isinstance(raw_sensitive, bool):
+            raise ManifestError(
+                f"param {pname!r} 'sensitive' must be true/false, got {raw_sensitive!r} "
+                f"(a quoted string like \"false\" is not a boolean)"
+            )
+        out.append(Param(pname, default=default, sensitive=raw_sensitive))
     return tuple(out), types

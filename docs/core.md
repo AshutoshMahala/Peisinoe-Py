@@ -1,15 +1,16 @@
 # Core
 
 `peisinoe_core` is **deterministic, content-addressed prompt composition**. You
-build prompts from typed, immutable values; resolve them against inputs
-(declarative branch selection + scoped variable binding); and every resolved
-structure and materialized instance gets a content-derived hash that is **stable
-across processes and languages**.
+build prompts from typed, immutable values and resolve them against inputs
+(declarative branch selection + scoped variable binding). A resolved prompt
+exposes structure and instance hashes — defined by a canonical encoding, with
+golden vectors so other implementations can reproduce them; materialization
+produces messages without changing those identities.
 
 It **produces prompts; it does not send them.** No model calls, no provider
 routing, no streaming, no telemetry — those belong to whatever consumes the
-prompts. The payoff of that restraint is that a prompt has a real *identity*: you
-can attribute, cache, diff, and enumerate it.
+prompts. Because a prompt is a self-contained value, it has a deterministic
+*identity*: you can attribute, cache, compare, and enumerate it.
 
 Zero runtime dependencies — the standard library only.
 
@@ -44,10 +45,11 @@ authoring, eval coverage), start with the [tutorial](tutorial.md).
 
 ## Concepts
 
-### Typed content, never bare strings
+### Typed content parts
 
 A section's content is a sequence of **typed parts** — text is one kind among
-several, not the assumed default:
+several, not the assumed default. (A bare string passed to `Static` is
+shorthand: it becomes a `Text` part.)
 
 - **`Text`** — UTF-8 text; the only part that takes `{{placeholders}}`.
 - **`Blob`** — inline bytes (an image, audio, any binary) with a media type.
@@ -81,8 +83,8 @@ Three section kinds shape the prompt beyond static text:
 
 ### The two identities (and a third)
 
-This is the heart of the core. Per-node hashes compose upward (a Merkle tree),
-giving you:
+The core exposes three related identities — per-node hashes compose upward
+(a Merkle tree):
 
 - **`structure_hash`** — the resolved *structure*: which sections, which branch,
   which order — **values excluded**. The attribution / eval-targeting key. Same
@@ -92,9 +94,9 @@ giving you:
 - **`full_version()`** — the *whole template*, all branches at once (an opt-in
   id for "did the template change at all").
 
-All three are reproducible across processes and languages (a canonical,
-length-prefixed encoding + SHA-256), so they're real identities, not local
-object ids.
+All three are derived from a canonical, length-prefixed encoding + SHA-256 —
+reproducible across processes, and accompanied by golden vectors
+(`testvectors/core.json`) so other implementations can reproduce them.
 
 ### The reachable variant space is enumerable
 
@@ -153,8 +155,10 @@ p.Select("plan", on="tier", cases={
 ### Order/select with `Arrange`
 
 ```python
-body = p.Arrange("body", on="layout", items={"a": p.Static("a", "[A]"), "b": p.Static("b", "[B]")})
-# unit.resolve({"layout": ("b", "a")})  -> "[B]\n\n[A]"   (order is significant)
+unit = p.Unit("u", params=("layout",), sections=(
+    p.Arrange("body", on="layout", items={"a": p.Static("a", "[A]"), "b": p.Static("b", "[B]")}),
+))
+unit.resolve({"layout": ["b", "a"]}).materialize_text()   # "[B]\n\n[A]" — order is significant
 ```
 
 ### Compose with `Child`
@@ -170,6 +174,9 @@ parent.resolve({"person": "Bo"}).materialize_text()   # "Hello Bo."
 ### Multiple messages with roles (`Assembly`)
 
 ```python
+system_unit = p.Unit("sys", params=("tier",), sections=(p.Static("s", "Tier: {{tier}}."),))
+user_unit   = p.Unit("usr", params=("q",),    sections=(p.Static("q", "{{q}}"),))
+
 asm = p.Assembly("chat", (
     p.MessageSpec("system", system_unit, {"tier": "{{tier}}"}),
     p.MessageSpec("user",   user_unit,   {"q": "{{q}}"}),
@@ -177,7 +184,7 @@ asm = p.Assembly("chat", (
 asm.resolve({"tier": "pro", "q": "hi"}).materialize()   # role-tagged Messages
 ```
 
-### Multi-modal input (a `Blob`/`Ref`)
+### Multimodal input (a `Blob`/`Ref`)
 
 ```python
 unit = p.Unit("img", params=("photo",), sections=(p.Static("s", p.Input("photo")),))
@@ -229,8 +236,10 @@ unit.full_version()  # did the whole template change?
 
 ## Reference
 
-The public surface is `peisinoe_core.__all__`; errors live under
-`peisinoe_core.errors` as coded diagnostics (the project's WDP — Waddling
-Diagnostic Protocol — e.g. `peisinoe:E.Resolve.Input.001`). Per-symbol API
-reference is intended to be auto-generated from docstrings. For the eval layer
-built on top of these identities, see [evals](evals.md).
+- **[Error codes](reference/errors.md)** — every coded diagnostic
+  (`peisinoe:E.<Component>.<Primary>.<NNN>`), by class.
+- **[Compatibility contract](reference/compatibility.md)** — what is hashed,
+  golden vectors, `HASHSPEC`, artifact schema policy.
+- The public Python surface is `peisinoe_core.__all__`; each symbol carries a
+  docstring. For the eval layer built on these identities, see
+  [evals](evals.md).

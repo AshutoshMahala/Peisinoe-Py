@@ -2,7 +2,7 @@
 
 Reference example — copy and adapt. NOT part of the package.
 
-The whole prompt is ONE file, ``examples/storage/image_edit.prompt/edit.md``:
+The whole prompt is one file, ``examples/storage/image_edit.prompt/edit.md``:
 
     ---
     params:

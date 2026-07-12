@@ -81,11 +81,11 @@ declarative predicate over them:
 matches zero reachable variants, yields a coded warning (with a did-you-mean) —
 not a silent empty run.
 
-### The three identities
+### The identities
 
-This is the differentiator. `structure_hash` (from the core) names a *prompt
-variant* — it does **not** name the eval. So the eval layer mints two more,
-content-addressed like the core:
+`structure_hash` (from the core) names a *prompt variant* — it does **not**
+name the eval. The eval layer adds three more, content-addressed like the
+core, each answering a different question:
 
 - **`eval_spec_hash`** — *what was tested and how*: target + scorer identity +
   metric + dataset version.
@@ -113,7 +113,7 @@ possible behaviour." Two honest measures:
   factorial — never the denominator).
 
 The system knows what is *reachable*, not what is *valid*: pass `exclude` (see
-[How-to](#exclude-invalid-combinations)) to drop combinations you declare
+[How-to](#check-coverage-and-exclude-invalid-combinations)) to drop combinations you declare
 impossible from the denominator.
 
 ### Datasets and the cross
@@ -296,7 +296,8 @@ zero-setup library examples are in [`examples/evals/`](../examples/evals/)).
 
 ## Reference
 
-The public surface is `peisinoe_tools.evals.__all__`. Per-symbol API reference is
-intended to be auto-generated from docstrings rather than hand-maintained here.
-For the design rationale and decision history, see the project's internal
-architecture notes.
+- **[Error codes](reference/errors.md)** and the
+  **[compatibility contract](reference/compatibility.md)** apply to the eval
+  layer's identities as well.
+- The public Python surface is `peisinoe_tools.evals.__all__`; each symbol
+  carries a docstring.

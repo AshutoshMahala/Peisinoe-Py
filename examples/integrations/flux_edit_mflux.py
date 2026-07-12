@@ -17,7 +17,7 @@ rest — that is the design, not a workaround:
                     document-consuming models — same assembly, different adapter)
 
 Engines (both need model weights on first run — downloaded by mflux itself):
-- ``kontext``     FLUX.1 Kontext dev — ONE reference image (~7 GB at 4-bit)
+- ``kontext``     FLUX.1 Kontext dev — one reference image (~7 GB at 4-bit)
 - ``flux2-edit``  FLUX.2 dev — MULTIPLE reference images (much larger)
 
 Run:

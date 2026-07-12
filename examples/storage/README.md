@@ -2,8 +2,8 @@
 
 Three packages, smallest first:
 
-- **`image_edit.prompt/`** — the minimal multimodal prompt: ONE five-line
-  `.md` file with a scalar hole (`{{instruction}}`) and a typed binary hole
+- **`image_edit.prompt/`** — the minimal multimodal prompt: a single `.md`
+  file with a scalar hole (`{{instruction}}`) and a typed binary hole
   (`{{image}}`). Run it against a real model with
   `python examples/integrations/image_edit_mflux.py --image cat.png
   --prompt "turn the cat into a tiger"`.
@@ -14,10 +14,12 @@ Three packages, smallest first:
   `flux_edit_multimodal.py` shows the feed without a model;
   `../integrations/flux_edit_mflux.py` runs it for real (a FLUX.2 Klein run
   puts the subject, in the scene, in the `{{style}}` — try it).
-- **`readme.prompt/`** — **this project's own README as a package**: the
-  comprehensive tour of the storage layer, detailed below.
+- **`readme.prompt/`** — a **README-inspired package** (a snapshot of an
+  earlier revision of this project's README, kept as a stable fixture — not
+  synchronized with the current document): the comprehensive tour of the
+  storage layer, detailed below.
 
-## The README as a prompt
+## The README-inspired package
 
 If you want to see how authoring prompts as files actually feels, start here.
 

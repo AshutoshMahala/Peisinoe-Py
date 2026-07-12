@@ -3,11 +3,12 @@
 `peisinoe_tools.storage` lets you **author prompts as files** and **load them by
 name**. The loader is just a *compiler*: it turns a folder of files into the same
 `peisinoe_core` objects you'd build in Python — with the **same identity**
-(`loaded.structure_hash == built.structure_hash`). So everything in
+(`loaded.full_version() == built.full_version()`). So everything in
 [core.md](core.md) and [evals.md](evals.md) applies unchanged to loaded prompts.
 
-You point at a package **once**; after that you address **assemblies and units by
-name** — you never hand-parse YAML or wire up file paths.
+You point at a package **once**; after that application code addresses
+**assemblies and units by name** — file paths and YAML parsing stay inside
+the loader.
 
 Opt-in: `pip install -e ".[storage]"` (adds a YAML parser) or bring your own with
 `load(path, parse=...)`. The `core`/`evals` layers stay dependency-free.
@@ -86,8 +87,8 @@ as above.
 
 ### Assemblies — one deployable prompt
 
-An **assembly** (`<name>.assembly.yaml`) is one deployable prompt (a call to a
-model): an ordered list of **parts**, each a `{ name, unit, bind?, role?,
+An **assembly** (`<name>.assembly.yaml`) is one deployable prompt — typically
+one model call; a role-less document works too: an ordered list of **parts**, each a `{ name, unit, bind?, role?,
 markers? }`. The part `name` is just an **identifier**; `role` is a *separate,
 optional* label — the message role. Roles are an **extensible enum**: the base set
 is `system` / `developer` / `user` / `assistant` / `tool`, and a package adds its
@@ -228,7 +229,7 @@ Style references, in priority order:
 unit = pkg.unit("style_gallery")
 r1 = unit.resolve({"refs": [img_a]})
 r3 = unit.resolve({"refs": [img_a, img_b, img_c]})
-r1.structure_hash == r3.structure_hash   # True — 1-vs-N is ONE variant
+r1.structure_hash == r3.structure_hash   # True — 1-vs-N is one variant
 r1.instance_hash == r3.instance_hash     # False — count/order/content are instance data
 ```
 
@@ -265,7 +266,7 @@ pkg.unit("greet@v1")                    # select a version
 pkg.unit("greet")                       # error if several versions exist (lists them)
 pkg.versions("greet")                   # -> ('v1', 'v2')
 pkg.unit("greet@v1#f3a9c1d2")           # select, then VERIFY full_version()
-pkg.unit("greet", version="v1", sha=…)  # same, as kwargs
+pkg.unit("greet", version="v1", sha="f3a9c1d2")  # same, as kwargs
 pkg["edit@v2"]                          # assemblies: same grammar
 ```
 
@@ -311,10 +312,10 @@ pkg.unit("Disclaimer#f3a9c1d2")   # verify full_version() (8+ hex prefix ok)
 - **Entry:** `load(path, *, parse=None) -> Package`; `pkg[name]` / `pkg.unit(name)`.
 - **Low-level:** `load_unit(path, *, parse=None) -> Unit` — a single unit from a
   path (for tests and the trivial one-file case); prefer `load(...)`.
-- **Errors:** coded `peisinoe:E.Load.*` diagnostics (missing file, path escape,
-  unknown kind, duplicate/missing unit, ambiguous/unknown version, reference hash
-  mismatch, …). Validation the core owns (bind coverage, missing fingerprints,
-  cycles) surfaces from the core.
-
-The on-disk format's full specification and design rationale live in the project's
-internal architecture notes.
+- **[Package format](reference/storage-schema.md)** — exact accepted keys,
+  types, lexical rules, and the addressing grammar, as tables.
+- **[Error codes](reference/errors.md)** — every `peisinoe:E.Load.*`
+  diagnostic. Validation the core owns (bind coverage, missing fingerprints,
+  cycles) surfaces from the core with `E.Build.*` / `E.Resolve.*` codes.
+- **[Compatibility contract](reference/compatibility.md)** — hashing and
+  artifact stability rules.

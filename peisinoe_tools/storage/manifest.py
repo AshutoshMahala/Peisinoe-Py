@@ -9,6 +9,7 @@ front-matter, inline kinds carry their tags in yaml (§18.3).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -40,6 +41,29 @@ UnitResolver = Callable[[str], Unit]
 # accepted-and-ignored here — it is unhashed and never rides on the ``Unit`` (§D2).
 _TOP_KEYS = {"name", "joiner", "params", "sections", "markers", "version"}
 _LEAF_KINDS = ("include", "text", "blob", "ref", "input")
+#: Exact key set per section form — unknown keys are errors everywhere.
+_SECTION_KEYS: dict[str, set[str]] = {
+    "unit": {"name", "tags", "unit", "bind"},
+    "include": {"name", "include"},  # tags come from the file's front-matter
+    "text": {"name", "tags", "text", "raw"},
+    "blob": {"name", "tags", "blob"},
+    "ref": {"name", "tags", "ref"},
+    "input": {"name", "tags", "input"},
+    "Select": {"name", "tags", "type", "on", "cases", "default"},
+    "Arrange": {"name", "tags", "type", "on", "items"},
+}
+_FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _check_section_keys(spec: dict[object, object], form: str, name: str) -> None:
+    """Reject keys outside the form's exact set (YAML's bare ``on`` -> True)."""
+    keys = {"on" if k is True else str(k) for k in spec}
+    unknown = keys - _SECTION_KEYS[form]
+    if unknown:
+        raise ManifestError(
+            f"section {name!r}: unknown key(s) {sorted(unknown)} for a "
+            f"{form!r} section — allowed: {sorted(_SECTION_KEYS[form])}"
+        )
 
 
 def load_manifest_unit(
@@ -97,6 +121,7 @@ def _build_section(
             f"section {name!r}: reference a unit with 'unit:' + 'bind:', not the nested 'child:'"
         )
     if "unit" in spec:
+        _check_section_keys(spec, "unit", name)
         return _unit_section(name, spec, resolve_ref)
     if "type" in spec:
         return _branch_section(name, spec, folder, parse, resolve_ref)
@@ -108,6 +133,7 @@ def _build_section(
     kind = kinds[0]
     if kind == "include":
         return _include_section(name, spec, folder, parse)
+    _check_section_keys(spec, kind, name)
     tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
     if kind == "text":
         text = require_str(spec["text"], f"section {name!r} 'text'")
@@ -141,6 +167,7 @@ def _include_section(
         raise ManifestError(
             f"include section {name!r}: tags come from the file's front-matter, not yaml"
         )
+    _check_section_keys(spec, "include", name)
     rel = require_str(spec["include"], f"section {name!r} 'include'")
     return _include_file(name, rel, folder, parse)
 
@@ -169,6 +196,7 @@ def _branch_section(
         raise SectionKindError(
             f"section {name!r}: unknown type {kind!r} (expected Select or Arrange)"
         )
+    _check_section_keys(spec, kind, name)
     tags = as_str_list(spec.get("tags", []), f"section {name!r} 'tags'")
     on = require_str(_on_field(spec), f"section {name!r} 'on'")
     if kind == "Select":
@@ -240,6 +268,12 @@ def _coerce_key(raw: object, section: str) -> str:
 def _blob(spec: object, folder: Path, name: str) -> Blob:
     if not isinstance(spec, dict):
         raise ContentError(f"section {name!r} 'blob' must be a mapping")
+    unknown = set(map(str, spec)) - {"file", "media_type"}
+    if unknown:
+        raise ContentError(
+            f"section {name!r} 'blob': unknown key(s) {sorted(unknown)} — "
+            f"a blob is {{file, media_type}}"
+        )
     rel = spec.get("file")
     if not isinstance(rel, str):
         raise ContentError(f"section {name!r} 'blob.file' must be a string")
@@ -259,6 +293,12 @@ def _blob(spec: object, folder: Path, name: str) -> Blob:
 def _ref(spec: object, name: str) -> Ref:
     if not isinstance(spec, dict):
         raise ContentError(f"section {name!r} 'ref' must be a mapping")
+    unknown = set(map(str, spec)) - {"media_type", "uri", "fingerprint"}
+    if unknown:
+        raise ContentError(
+            f"section {name!r} 'ref': unknown key(s) {sorted(unknown)} — "
+            f"a ref is {{media_type, uri, fingerprint}}"
+        )
     media = spec.get("media_type")
     uri = spec.get("uri")
     fingerprint = spec.get("fingerprint")
@@ -266,8 +306,13 @@ def _ref(spec: object, name: str) -> Ref:
         raise ContentError(f"section {name!r} 'ref.media_type' must be a string")
     if not isinstance(uri, str):
         raise ContentError(f"section {name!r} 'ref.uri' must be a string")
-    if fingerprint is not None and not isinstance(fingerprint, str):
-        raise ContentError(f"section {name!r} 'ref.fingerprint' must be a string")
+    if fingerprint is not None and (
+        not isinstance(fingerprint, str) or not _FINGERPRINT_RE.match(fingerprint)
+    ):
+        raise ContentError(
+            f"section {name!r} 'ref.fingerprint' must be 64 lowercase hex chars "
+            f"(the SHA-256 of the referenced bytes)"
+        )
     return Ref(media, uri, fingerprint)
 
 

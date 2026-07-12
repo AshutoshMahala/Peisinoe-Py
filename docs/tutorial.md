@@ -126,13 +126,13 @@ user   => Text('How do I reset my password?')
 
 ## 4. Move it to disk — same identity
 
-Prompts you iterate on with non-engineers belong in files. Create this folder
-next to your script (the `.prompt` suffix marks it as a package):
+Prompts that non-engineers review or edit are natural candidates for files.
+Create this folder next to your script (the `.prompt` suffix marks it as a package):
 
 ```text
 support.prompt/
 ├── triage.assembly.yaml
-├── system/
+├── support/
 │   ├── unit.yaml
 │   └── tiers/
 │       ├── free.md
@@ -140,11 +140,11 @@ support.prompt/
 └── user_message.md
 ```
 
-`system/unit.yaml` — the same unit you built in step 1, declared instead of
+`support/unit.yaml` — the same unit you built in step 1, declared instead of
 constructed:
 
 ```yaml
-name: support          # the unit's identity name (folder name "system" is how the package addresses it)
+name: support          # the unit's one name: its identity AND its package address
 params:
   tier:
     type: str
@@ -164,13 +164,13 @@ sections:
     text: "Answer this question: {{question}}"
 ```
 
-`system/tiers/free.md`:
+`support/tiers/free.md`:
 
 ```markdown
 Offer basic help.
 ```
 
-`system/tiers/pro.md` — the tag moves into front-matter:
+`support/tiers/pro.md` — the tag moves into front-matter:
 
 ```markdown
 ---
@@ -194,7 +194,7 @@ name: triage
 parts:
   - name: context
     role: system
-    unit: system
+    unit: support
     bind:
       tier: "{{tier}}"
       question: "{{question}}"
@@ -211,7 +211,7 @@ Load it and check the claim that the loader is just a compiler:
 from peisinoe_tools.storage import load
 
 pkg = load("support.prompt")
-loaded = pkg.unit("system")
+loaded = pkg.unit("support")
 
 built_hash  = support.resolve({"tier": "pro", "question": "x"}).structure_hash
 loaded_hash = loaded.resolve({"tier": "pro", "question": "x"}).structure_hash
@@ -294,9 +294,9 @@ You have the whole loop: build → identify → author on disk → target → co
 From here:
 
 - **[Core](core.md)** — `Arrange` (ordered multi-select), `Child` (composition),
-  multi-modal parts, redaction.
-- **[Storage](storage.md)** — the full `unit.yaml` surface, package boundaries,
-  versions and imports across packages.
+  multimodal parts, redaction.
+- **[Storage](storage.md)** — the full `unit.yaml` surface, binary holes in
+  plain Markdown, package boundaries, versions and imports across packages.
 - **[Evals](evals.md)** — datasets, scorers, repeats and aggregation, caching,
   baselines, staleness.
 - **[examples/](../examples/)** — runnable versions of these flows, plus real

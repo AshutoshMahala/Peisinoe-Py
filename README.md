@@ -3,16 +3,17 @@
 **Deterministic, content-addressed prompt composition — with a structure-aware eval layer.**
 
 Peisinoe builds prompts from typed, immutable values — in Python, or authored as
-files on disk and **loaded by name** — and gives every resolved prompt a content
-hash that is stable across processes and languages. Because the prompt's
+files on disk and **loaded by name** — and gives every resolved prompt a
+content hash defined by a canonical encoding, with golden vectors so other
+implementations can reproduce it. Because the prompt's
 *structure* is explicit, you can enumerate its variants, target evals at them, and
 measure which parts your tests actually exercise.
 
 It **produces prompts and scores their outputs.** The core never calls a model;
 the eval layer calls a bring-your-own `Model` you pass in and scores what it
-returns. What Peisinoe itself never does: ship a provider adapter, route, stream,
-or add a network dependency. That restraint is the point — a prompt with a real
-*identity* can be attributed, cached, diffed, covered, and compared. Zero runtime
+returns. Provider execution stays outside the library, so composition and identity
+never depend on a provider SDK — and a prompt with a deterministic identity
+can be attributed, cached, compared for identity, and targeted by evals. Zero runtime
 dependencies.
 
 ## The problem
@@ -46,8 +47,8 @@ r.structure_hash   # the variant (values excluded) — your attribution key
 r.materialize()    # typed, role-tagged Messages of typed Parts
 ```
 
-Or author prompts as files and **load them by name** — you never hand-parse YAML or
-wire up paths:
+Or author prompts as files and **load them by name** — application code loads
+a package once, then addresses assemblies and units by name:
 
 ```text
 support.prompt/              # a package (a ".prompt" folder)
@@ -64,8 +65,8 @@ prompt = pkg["triage"]                            # get the assembly by name
 prompt.resolve({"tier": "pro", "question": "…"}).materialize()
 ```
 
-A loaded prompt is byte-identical *in identity* to the hand-built one
-(`loaded.structure_hash == built.structure_hash`) — the loader is just a compiler.
+A loaded unit compiles to the same identity as the hand-built one
+(`loaded.full_version() == built.full_version()`) — the loader is a compiler.
 
 Target an eval at a variant, then see what you missed:
 
@@ -77,20 +78,54 @@ pl = plan(support, [spec])
 coverage(pl).branches_uncovered   # ('support > policy=free',)  — the free branch is untested
 ```
 
-## What makes it different
+## Beyond text
 
-If it feels unfamiliar, that's because it inverts a few defaults:
+Prompts aren't only text. A single Markdown file can define a complete
+**multimodal** prompt — a scalar hole and a typed binary hole:
+
+```markdown
+---
+params:
+  instruction:
+  image:
+    type: blob
+---
+{{instruction}}
+
+{{image}}
+```
+
+```python
+edit = load("image_edit.prompt").unit("edit")
+r = edit.resolve({"instruction": "turn the cat into a tiger",
+                  "image": p.Blob("image/png", png_bytes)})
+```
+
+A binary hole also takes an **ordered list** (`[img_a, img_b, img_c]` — FLUX's
+"up to 8 reference images" is one param), and 1-vs-N values is the *same*
+`structure_hash`: count, order, and content are instance data.
+
+## Design model
+
+Peisinoe inverts a few common defaults:
 
 - **Prompt as a *program*, not a string** — it branches, and the branch space is
   enumerable.
-- **Identity is *content-addressed*, not named/versioned** — "the same prompt"
-  means the same bytes, not the same label.
+- **Identity is *content-addressed*; names and versions are addressing** —
+  identity is derived from the canonical template or resolved representation,
+  not assigned by a label. A `version:` label is a mutable human pointer (like
+  a git tag); hashes are computed, **never written into files**.
+- **Binary is prompt content, not an attachment** — images, PDFs, and external
+  refs fill typed holes and participate in prompt identity and redaction;
+  `Ref` values also support deferred loading. A runnable FLUX.2 image-editing
+  integration is included in `examples/integrations/`.
 - **Target by *intent*, not *position*** — evals point at tags (what a block is
   *about*), not block names (where it *is*).
-- **You ask "what did I *cover*?", not just "did it *pass*?"** — coverage of a
-  prompt's decision tree, which flat-string tools can't phrase.
+- **You ask "what did I *cover*?", not just "did it *pass*?"** — because
+  branches are explicit, coverage can report which cases an eval plan
+  exercised.
 - **Record, don't control** — the eval layer scores what a bring-your-own model
-  returns; it never drives the model (so it works unchanged with multi-modal
+  returns; it never drives the model (so it works unchanged with multimodal
   output, agents, even diffusion models).
 
 ## When (not) to use it
@@ -112,14 +147,16 @@ it returns.
 - **[Core](docs/core.md)** — composition and the identity model (typed parts,
   `structure_hash` / `instance_hash`, branching, redaction).
 - **[Storage](docs/storage.md)** — author prompts as `.prompt` folders and load
-  them by name (`unit.yaml` / `*.assembly.yaml`, params, imports).
+  them by name (`unit.yaml` / `*.assembly.yaml`, params, binary holes, versions,
+  imports).
 - **[Evals](docs/evals.md)** — targeting by tags, coverage, datasets, scoring.
 - **[examples/](examples/)** — runnable scripts: zero-setup library demos
   (`core/`, `evals/`) and real-model integrations (`integrations/`).
 
 ## Install (development)
 
-Requires Python 3.11+. MIT-licensed ([LICENSE](LICENSE)). Not yet on PyPI —
+Requires Python 3.11+. Dual-licensed: [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option. Not yet on PyPI —
 install from a checkout:
 
 ```bash

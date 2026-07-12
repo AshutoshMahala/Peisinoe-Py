@@ -20,6 +20,6 @@ sections:
     ref:
       media_type: application/pdf
       uri: "s3://acme/policy.pdf"
-      fingerprint: "9f2c8e"
+      fingerprint: "9f2c8e0000000000000000000000000000000000000000000000000000000000"
   - name: shot
     input: photo

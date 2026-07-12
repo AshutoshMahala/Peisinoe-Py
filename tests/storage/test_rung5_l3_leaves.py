@@ -23,6 +23,8 @@ from tests.storage._harness import assert_same_unit
 
 pytest.importorskip("yaml")  # unit.yaml needs the [storage] parser
 
+FP = "9f2c8e" + "0" * 58
+
 FIXTURES = Path(__file__).parent / "fixtures"
 L3 = FIXTURES / "l3_leaves"
 
@@ -41,7 +43,7 @@ def test_l3_leaves_unit_matches_hand_built() -> None:
             p.Static("base", p.Text("Base rules for {{tier}}."), tags=("rules",)),
             p.Static("closing", p.Text("If unclear, ask."), tags=("closing",)),
             p.Static("logo", p.Blob("image/png", logo)),
-            p.Static("policy", p.Ref("application/pdf", "s3://acme/policy.pdf", "9f2c8e")),
+            p.Static("policy", p.Ref("application/pdf", "s3://acme/policy.pdf", FP)),
             p.Static("shot", p.Input("photo")),
         ),
     )
@@ -61,7 +63,7 @@ def test_ref_uri_preserved() -> None:
     assert isinstance(policy, p.Ref)
     assert policy.uri == "s3://acme/policy.pdf"
     assert policy.media_type == "application/pdf"
-    assert policy.fingerprint == "9f2c8e"
+    assert policy.fingerprint == FP
 
 
 def test_default_coerced_to_str() -> None:
