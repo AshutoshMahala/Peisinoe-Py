@@ -155,15 +155,22 @@ it returns.
 - **[examples/](examples/)** — runnable scripts: zero-setup library demos
   (`core/`, `evals/`) and real-model integrations (`integrations/`).
 
-## Install (development)
+## Install
 
 Requires Python 3.11+. Dual-licensed: [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE), at your option. Not yet on PyPI —
-install from a checkout:
+[Apache-2.0](LICENSE-APACHE), at your option.
+
+```bash
+pip install peisinoe             # ALL of Peisinoe (core, evals, storage) — zero dependencies
+pip install "peisinoe[storage]"  # same code + PyYAML, the loader's default parser
+                                 # (or skip the extra and pass your own with load(..., parse=...))
+```
+
+For development, from a checkout:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,storage]"   # ".[storage]" adds the loader's YAML parser (or bring your own)
+pip install -e ".[dev,storage]"
 pytest
 ruff check . && mypy peisinoe_core peisinoe_tools
 ```
