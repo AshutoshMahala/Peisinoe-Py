@@ -103,9 +103,9 @@ r = edit.resolve({"instruction": "turn the cat into a tiger",
                   "image": p.Blob("image/png", png_bytes)})
 ```
 
-A binary hole also takes an **ordered list** (`[img_a, img_b, img_c]` — FLUX's
-"up to 8 reference images" is one param), and 1-vs-N values is the *same*
-`structure_hash`: count, order, and content are instance data.
+A binary hole also takes an **ordered list** (`[img_a, img_b, img_c]` — a
+model's "up to N reference images" is one param), and 1-vs-N values is the
+*same* `structure_hash`: count, order, and content are instance data.
 
 ## Design model
 
@@ -119,7 +119,7 @@ Peisinoe uses the following model:
   a git tag); hashes are computed, **never written into files**.
 - **Binary is prompt content, not an attachment** — images, PDFs, and external
   refs fill typed holes and participate in prompt identity and redaction;
-  `Ref` values also support deferred loading. A runnable FLUX.2 image-editing
+  `Ref` values also support deferred loading. A runnable image-editing
   integration is included in `examples/integrations/`.
 - **Target by *intent*, not *position*** — evals point at tags (what a block is
   *about*), not block names (where it *is*).

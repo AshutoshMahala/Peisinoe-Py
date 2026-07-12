@@ -122,7 +122,7 @@ channel for eval targeting.
 | `user` / `assistant` | chat turns (incl. few-shot) | chat `messages` |
 | `tool` | tool results (authored examples) | provider tool-result shape |
 | `prompt` / `negative` | generation content / negative prompt | diffusion `prompt` / `negative_prompt` |
-| `references` | reference media | multi-reference channels (FLUX/Veo/Runway) |
+| `references` | reference media | multi-reference channels of image/video models |
 | `response_schema` | output JSON schema (authored, hashed) | provider config channel (`response_format` / `output_config.format` / `responseSchema`) |
 
 ### Packages and boundaries
@@ -211,8 +211,8 @@ parts:
 ### Feed binaries: typed holes and lists
 
 A bare `.md` places binary content with a standalone-line hole; a `blob`/`ref`
-param accepts **one value or an ordered list** (variadic — e.g. FLUX's "up to
-8 reference images" is one param):
+param accepts **one value or an ordered list** (variadic — a model's "up to
+N reference images" is one param):
 
 ```markdown
 ---

@@ -7,7 +7,8 @@ compatibility is governed separately (see *Compatibility* below).
 
 ## 0.1.0 — 2026-07-11
 
-First release. Three layers, knowledge flowing downward only:
+First release, organized into three layers. The tools layers depend on the
+core; the core does not depend on them:
 
 ### `peisinoe_core` — composition + identity (zero dependencies)
 
@@ -24,17 +25,21 @@ First release. Three layers, knowledge flowing downward only:
   (`testvectors/core.json`, `HASHSPEC = 1`) so other implementations can
   reproduce them.
 - **Multimodal inputs** — a binary (`Blob`/`Ref`) fills an `Input` hole; an
-  **ordered list of binaries** fills one hole as N parts (variadic — "up to 8
-  reference images" is one param). 1-vs-N values share `structure_hash`; count,
+  **ordered list of binaries** fills one hole as N parts (variadic — "up to
+  N reference images" is one param). 1-vs-N values share `structure_hash`; count,
   order, and content are instance data. (Static typing accepts the documented
   list spelling via the `InputValue` alias.)
 - **Redaction** — `Param(sensitive=True)` / `sensitive(value)` taint values
   per-span through substitution, binds, and binary sequences; `get_safe()`
   masks, `get_raw()` is the deliberate exposure.
 - **Serialization** — `to_dict`/`from_dict` (schema 1) for units, assemblies,
-  and resolved prompts; the artifact is the cross-language IR.
+  and resolved prompts; the artifact is a portable representation intended as
+  the cross-language boundary.
 - **Observability** — resolve/materialize event stream (`BranchSelected`,
   `ContentLoaded`, …) via a bring-your-own `Observer`.
+- **Structured diagnostics** — core failures carry namespaced WDP codes,
+  human-readable messages, optional locations, and structured fields for
+  programmatic classification. Eval planning returns coded warnings as values.
 
 ### `peisinoe_tools.evals` — structure-aware evals (zero dependencies)
 
@@ -67,8 +72,9 @@ First release. Three layers, knowledge flowing downward only:
   Hashes are computed, **never written into files**.
 - **Cross-package imports** (`index.yaml`: `{from, unit}`, optionally
   `unit: name@version`) with cycle detection; markers (opaque, unhashed
-  key–value metadata transported to `Message.markers`); Norway-safe YAML
-  coercion throughout; coded `peisinoe:E.Load.*` diagnostics.
+  key–value metadata transported to `Message.markers`); deterministic YAML
+  coercion that avoids implicit-boolean surprises such as `no`, `on`, and
+  `NO`; coded `peisinoe:E.Load.*` diagnostics.
 
 ### Examples
 
@@ -79,7 +85,9 @@ First release. Three layers, knowledge flowing downward only:
   `tests/test_examples.py` when the suite runs with PyYAML installed.
 - `examples/integrations/` — bring-your-own-model adapters (Anthropic SDK,
   OpenAI-compatible, MLX, mflux/FLUX.2 image editing). The mflux example
-  runs the multimodal feed end-to-end against a local image-editing model.
+  runs the multimodal feed end-to-end against a local image-editing model;
+  `observability_logging.py` bridges observer events and diagnostics to an
+  application-owned logger without requiring a model.
 
 ### Compatibility contract (applies from this release)
 
@@ -87,17 +95,20 @@ First release. Three layers, knowledge flowing downward only:
   `HASHSPEC` and opens a disjoint hash namespace. Additive encoding shapes do
   not bump it (existing hashes stay byte-identical).
 - **Artifacts** (schema 1) evolve additively; older readers fail loudly on
-  unknown tags with upgrade guidance.
+  unknown tags and unsupported schema versions rather than interpreting them
+  silently.
+- **Diagnostics** may grow by adding new codes, but an existing code is not
+  reassigned to a different meaning. Consumers should handle unknown codes.
 
 ### Known limitations
 
 - `Package` is not thread-safe (mutable memo caches).
-- `check()` — the author/CI-time lint pass (unused params, undeclared tokens,
-  and friends) — is designed but not yet built; `load()` stays lazy by design.
+- There is no author/CI-time lint pass for unused params, undeclared tokens,
+  and similar checks; `load()` remains lazy.
 - Some core constructor errors are bare `ValueError`s rather than coded
-  diagnostics (sweep queued).
-- Binary holes inside `include:`d files are deferred (the including unit's
-  `input:` sections cover the case); a binary hole requires ≥ 1 value
-  (optional-binary is future work).
+  diagnostics.
+- Binary holes inside `include:`d files are not supported (the including
+  unit's `input:` sections cover the case); a binary hole requires at least
+  one value.
 - Validated on one platform (macOS/CPython); vectors exist precisely so other
   implementations can check themselves.
