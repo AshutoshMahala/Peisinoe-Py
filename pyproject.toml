@@ -3,7 +3,7 @@ requires = ["hatchling>=1.21"]
 build-backend = "hatchling.build"
 
 [project]
-name = "peisinoe-core"
+name = "peisinoe"
 version = "0.1.0"
 description = "Deterministic, content-addressed prompt composition — the Peisinoe core (Python reference implementation)"
 readme = "README.md"
