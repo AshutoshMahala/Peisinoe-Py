@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
-from peisinoe_core import ReachableConfig, Value
+from peisinoe_core import ReachableConfig, Text, Value
 
 from .runtime import ModelOutput
 
@@ -146,7 +146,10 @@ class Validate:
 
 @dataclass(frozen=True)
 class Equals:
-    """Assert the output text equals the row's ``expected`` (a text convenience)."""
+    """Assert the output is text and equals the row's ``expected``.
+
+    An output with a part that is not text (an image, say) never equals text.
+    """
 
     metric: str = "equals"
 
@@ -157,6 +160,10 @@ class Equals:
     def score(self, ctx: ScoreContext) -> Score:
         if ctx.expected is None:
             return Score(self.metric, Verdict.SKIP, detail={"reason": "no expected"})
+        if not all(isinstance(part, Text) for part in ctx.output.content):
+            return Score(
+                self.metric, Verdict.FAIL, detail={"reason": "the output is not only text"}
+            )
         return Score(self.metric, _verdict(ctx.output.text == ctx.expected))
 
 

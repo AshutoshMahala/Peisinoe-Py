@@ -28,6 +28,7 @@ from .content import Blob, Input, InputValue, Ref, Segment, Text, Value, normali
 from .errors import (
     InputValidationError,
     InvalidInputType,
+    InvalidSpan,
     MissingInput,
     NoCaseMatched,
     PeisinoeError,
@@ -176,9 +177,14 @@ class _Binary:
 
 @dataclass(frozen=True)
 class _Seq:
-    """An ordered list of Arrange item keys — internal to resolution."""
+    """An ordered list of Arrange item keys plus taint — internal to resolution.
+
+    Keys are structure, never content, so there is nothing to redact in a
+    message; the taint only keeps an unknown key out of a diagnostic.
+    """
 
     keys: tuple[str, ...]
+    sensitive: bool = False
 
 
 @dataclass(frozen=True)
@@ -196,6 +202,11 @@ class _BinarySeq:
 # there is no separate taint set.
 ScopeValue = tuple[Segment, ...] | _Binary | _Seq | _BinarySeq
 Scope = Mapping[str, ScopeValue]
+
+# Call-time marks by input name: the spans of a text value, or None for all of
+# it. An unmarked input has no entry.
+_Spans = tuple[tuple[int, int], ...]
+_Marks = Mapping[str, _Spans | None]
 
 
 def _is_binary_tuple(value: tuple[object, ...]) -> bool:
@@ -215,8 +226,42 @@ def _to_scope_value(value: InputValue, param: str | None, tainted: bool) -> Scop
     if isinstance(value, tuple):
         if _is_binary_tuple(value):
             return _BinarySeq(value, tainted)
-        return _Seq(value)  # an Arrange key list
+        return _Seq(value, tainted)  # an Arrange key list
     return (Segment(str(value), tainted, param),)
+
+
+def _input_scope_value(
+    value: InputValue, param: str, declared: bool, marks: _Marks
+) -> ScopeValue:
+    """Wrap a checked input, with the taint its param declares or its call marked."""
+    spans = marks.get(param, ())
+    if declared or spans is None:
+        return _to_scope_value(value, param, True)
+    if spans:
+        return _mark_spans(str(value), spans, param)  # only text has spans (checked)
+    return _to_scope_value(value, param, False)
+
+
+def _mark_spans(text: str, spans: _Spans, param: str) -> tuple[Segment, ...]:
+    """Split ``text`` where its taint changes: each marked run is one segment."""
+    runs: list[list[int]] = []
+    for start, end in sorted((start, end) for start, end in spans):
+        if start == end:
+            continue
+        if runs and start <= runs[-1][1]:  # overlaps or touches the run before it
+            runs[-1][1] = max(end, runs[-1][1])
+        else:
+            runs.append([start, end])
+    segs: list[Segment] = []
+    pos = 0
+    for start, end in runs:
+        if pos < start:
+            segs.append(Segment(text[pos:start], False, param))
+        segs.append(Segment(text[start:end], True, param))
+        pos = end
+    if pos < len(text) or not segs:
+        segs.append(Segment(text[pos:], False, param))
+    return tuple(segs)
 
 
 def _mark_sensitive(val: ScopeValue) -> ScopeValue:
@@ -226,7 +271,7 @@ def _mark_sensitive(val: ScopeValue) -> ScopeValue:
     if isinstance(val, _BinarySeq):
         return _BinarySeq(val.values, True)  # taint applies to every leaf
     if isinstance(val, _Seq):
-        return val  # a key list is structural, not redactable content
+        return _Seq(val.keys, True)
     return tuple(Segment(s.text, True, s.param) for s in val)
 
 
@@ -264,6 +309,31 @@ def _check_value(name: str, v: object, where: str) -> Value:
             f"input {name!r} has unsupported type {type(v).__name__}", section_path=where
         )
     return v
+
+
+def _check_spans(name: str, value: Value, spans: _Spans | None, where: str) -> None:
+    """Raise if a span cannot mark ``value``. Never shows the value."""
+    if not spans:
+        return
+    if not isinstance(value, str):
+        raise InvalidSpan(
+            f"input {name!r} is not text, so it can only be marked whole", section_path=where
+        )
+    for span in spans:
+        if (
+            not isinstance(span, (tuple, list))
+            or len(span) != 2
+            or any(isinstance(x, bool) or not isinstance(x, int) for x in span)
+        ):
+            raise InvalidSpan(
+                f"input {name!r}: a span is a (start, end) pair of ints", section_path=where
+            )
+        start, end = span
+        if not 0 <= start <= end <= len(value):
+            raise InvalidSpan(
+                f"input {name!r}: span ({start}, {end}) does not fit the value",
+                section_path=where,
+            )
 
 
 def _split_segments(text: str, scope: Scope, path: str) -> tuple[Segment, ...]:
@@ -318,17 +388,17 @@ def _resolve_bind_value(expr: InputValue, scope: Scope, path: str) -> ScopeValue
     return _to_scope_value(expr, None, False)  # a literal Blob/Ref/scalar bind value
 
 
-def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, InputValue], set[str]]:
-    """Strip :class:`Sensitive` wrappers, returning bare inputs + their names."""
+def _unwrap_sensitive(inputs: Mapping[str, object]) -> tuple[dict[str, InputValue], _Marks]:
+    """Strip :class:`Sensitive` wrappers, returning bare inputs + their marks."""
     out: dict[str, InputValue] = {}
-    wrapped: set[str] = set()
+    marks: dict[str, _Spans | None] = {}
     for k, v in inputs.items():
         if isinstance(v, Sensitive):
             out[k] = v.value
-            wrapped.add(k)
+            marks[k] = v.spans
         else:
             out[k] = v  # type: ignore[assignment]  # validated by _check_value
-    return out, wrapped
+    return out, marks
 
 
 class _Resolver:
@@ -416,8 +486,9 @@ class _Resolver:
         elif section.default is not None:
             chosen = section.default
         else:
+            shown = Text(key, segments=value).get_safe()
             raise NoCaseMatched(
-                f"Select {section.name!r} got {key!r}, no matching case and no default",
+                f"Select {section.name!r} got {shown!r}, no matching case and no default",
                 section_path=path,
             )
         self.selections[path] = chosen
@@ -438,8 +509,9 @@ class _Resolver:
         for key in arr.keys:
             if key not in section.items:
                 suffix, fields = name_hint(key, section.items)
+                shown = Text(key, segments=(Segment(key, arr.sensitive),)).get_safe()
                 raise UnknownArrangeKey(
-                    f"Arrange {section.name!r}: {key!r} is not an item "
+                    f"Arrange {section.name!r}: {shown!r} is not an item "
                     f"{sorted(section.items)}{suffix}",
                     section_path=path,
                     fields=fields,
@@ -458,9 +530,13 @@ class _Resolver:
 
 
 def _validate_inputs(
-    param_names: set[str], required: set[str], inputs: Mapping[str, InputValue], where: str
+    param_names: set[str],
+    required: set[str],
+    inputs: Mapping[str, InputValue],
+    marks: _Marks,
+    where: str,
 ) -> dict[str, Value]:
-    """Validate inputs, collecting *all* problems (unknown / wrong-type / missing).
+    """Validate inputs, collecting *all* problems (unknown / wrong-type / bad span / missing).
 
     A single problem is raised as its specific error; several are aggregated
     into one :class:`InputValidationError`, so a caller never has to re-run to
@@ -481,7 +557,8 @@ def _validate_inputs(
             continue
         try:
             checked[name] = _check_value(name, v, where)
-        except InvalidInputType as exc:
+            _check_spans(name, checked[name], marks.get(name), where)
+        except (InvalidInputType, InvalidSpan) as exc:
             problems.append(exc)
     for name in sorted(required - (set(inputs) & param_names)):
         problems.append(
@@ -499,13 +576,14 @@ def resolve_unit(
 ) -> ResolvedPrompt:
     param_names = {p.name for p in unit.params}
     required = {p.name for p in unit.params if p.default is None}
-    unwrapped, wrapped = _unwrap_sensitive(inputs)
-    checked = _validate_inputs(param_names, required, unwrapped, unit.name)
+    unwrapped, marks = _unwrap_sensitive(inputs)
+    checked = _validate_inputs(param_names, required, unwrapped, marks, unit.name)
     scope: dict[str, ScopeValue] = {}
     for p in unit.params:
         raw = checked.get(p.name, p.default)
-        tainted = p.sensitive or p.name in wrapped
-        scope[p.name] = _to_scope_value(raw, p.name, tainted)  # type: ignore[arg-type]
+        scope[p.name] = _input_scope_value(
+            raw, p.name, p.sensitive, marks  # type: ignore[arg-type]
+        )
 
     if observer is not None:
         observer.on_event(ResolveBegan(name=unit.name, input_names=tuple(sorted(checked))))
@@ -533,8 +611,8 @@ def resolve_assembly(
     required = {
         n for n in referenced if not (n in declared and declared[n].default is not None)
     }
-    unwrapped, wrapped = _unwrap_sensitive(inputs)
-    checked = _validate_inputs(allowed, required, unwrapped, assembly.name)
+    unwrapped, marks = _unwrap_sensitive(inputs)
+    checked = _validate_inputs(allowed, required, unwrapped, marks, assembly.name)
     for name, param in declared.items():  # fill assembly-level defaults
         if param.default is not None and name in referenced and name not in checked:
             checked[name] = param.default
@@ -543,10 +621,8 @@ def resolve_assembly(
         observer.on_event(ResolveBegan(name=assembly.name, input_names=tuple(sorted(checked))))
     r = _Resolver(observer)
     top: dict[str, ScopeValue] = {
-        name: _to_scope_value(
-            value,
-            name,
-            name in wrapped or (name in declared and declared[name].sensitive),
+        name: _input_scope_value(
+            value, name, name in declared and declared[name].sensitive, marks
         )
         for name, value in checked.items()
     }
@@ -622,11 +698,20 @@ class ResolvedPrompt:
 
     @cached_property
     def instance_hash(self) -> str:
+        """This exact filled prompt. Covers the real values, sensitive ones too.
+
+        For a value that is easy to guess (a short PIN, an email), anyone who
+        holds the hash can check a guess against it.
+        """
         payload = [[role, root.inst()] for role, root in self.messages]
         return node_hash("instance", canonical_encode(payload))
 
     @property
     def meta(self) -> dict[str, object]:
+        """Names, selections and hashes, never values.
+
+        It holds :attr:`instance_hash`, so treat it like that hash.
+        """
         out: dict[str, object] = {
             "name": self.name,
             "selections": dict(self.selections),

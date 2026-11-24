@@ -41,6 +41,10 @@ class Segment:
     sensitive: bool = False
     param: str | None = None
 
+    def __repr__(self) -> str:
+        shown = "[REDACTED]" if self.sensitive else self.text
+        return f"Segment({shown!r}, sensitive={self.sensitive}, param={self.param!r})"
+
 
 @dataclass(frozen=True)
 class Text:

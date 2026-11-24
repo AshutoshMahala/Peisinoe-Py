@@ -199,7 +199,8 @@ dr.results, dr.unmatched
 
 ### Write a scorer
 
-Built-ins: `Contains`, `Regex`, `Equals` (uses `ctx.expected`), `ToolCalled`,
+Built-ins: `Contains`, `Regex`, `Equals` (uses `ctx.expected`; an output
+with a part that is not text never equals it), `ToolCalled`,
 `Validate` (bring-your-own predicate); combinators `Not`, `AllOf`, `AnyOf`;
 evidence `MaxLatency`/`MaxCost`/`MaxTokens`, `StepCount`/`ToolSequence`/`NoErrors`.
 

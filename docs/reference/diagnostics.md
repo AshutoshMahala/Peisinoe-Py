@@ -114,6 +114,7 @@ The last three digits are a reserved vocabulary. Sequences used by Peisinoe:
 | `InvalidInputType` | `E.Resolve.Input.002` | an input value has an unsupported shape (bool, float, mixed list, …) |
 | `UnknownInput` | `E.Resolve.Input.003` | an input names no declared param |
 | `InputValidationError` | `E.Resolve.Input.032` | several input problems, aggregated |
+| `InvalidSpan` | `E.Resolve.Span.003` | a sensitive span does not fit the value it marks (outside it, not a pair of ints, or on a value that is not text) |
 | `PlaceholderUnbound` | `E.Resolve.Placeholder.001` | a hole/bind references an unbound param |
 | `PlaceholderTypeError` | `E.Resolve.Placeholder.002` | a non-scalar (binary / list) reached a text splice |
 | `NoCaseMatched` | `E.Resolve.Select.021` | a `Select` value matches no case and there is no default |

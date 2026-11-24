@@ -12,8 +12,11 @@ from peisinoe_tools.evals import (
     InMemoryResultStore,
     ModelOutput,
     Row,
+    Score,
+    ScoreContext,
     SimulatedModel,
     Target,
+    Verdict,
     aggregate,
     from_records,
     plan,
@@ -99,6 +102,31 @@ def test_aggregate_by_metric() -> None:
     assert agg.n == 3
     assert agg.counts == {"pass": 2, "fail": 1}
     assert agg.pass_rate == 2 / 3
+
+
+def test_equals_needs_an_output_that_is_only_text() -> None:
+    def score(*content: p.Part, expected: object = "yes") -> Score:
+        return Equals().score(ScoreContext(ModelOutput(content=content), expected=expected))
+
+    image = p.Blob("image/png", b"x")
+    assert score(p.Text("yes")).verdict is Verdict.PASS
+    assert score(p.Text("y"), p.Text("es")).verdict is Verdict.PASS
+    assert score(p.Text("no")).verdict is Verdict.FAIL
+    assert score(expected="").verdict is Verdict.PASS  # nothing was said
+    mixed: list[tuple[p.Part, ...]] = [
+        (p.Text("yes"), image),
+        (image, p.Text("yes")),
+        (p.Text("yes"), p.Deferred(p.Ref("i/p", "u"))),
+    ]
+    for content in mixed:
+        got = score(*content)
+        assert got.verdict is Verdict.FAIL
+        assert got.detail == {"reason": "the output is not only text"}
+    assert score(image, expected="").verdict is Verdict.FAIL
+    assert score(image, expected=None).verdict is Verdict.SKIP
+    # text scorers that look for a part still see the text
+    said = ModelOutput(content=(p.Text("yes"), image))
+    assert Contains("yes").score(ScoreContext(said)).verdict is Verdict.PASS
 
 
 def test_aggregate_by_custom_key() -> None:

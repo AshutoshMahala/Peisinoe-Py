@@ -12,11 +12,14 @@ parts.
 Vocabulary is split by concern: **sensitive** is the marking side
 (:func:`sensitive`, ``Param(sensitive=True)``); **redact** is the rendering
 side (:data:`Redactor`, :func:`REDACT`, ``get_safe``).
+
+A mark covers a whole value, or **spans** of a text value: a key inside a
+user's message can be masked without masking the message.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .canonical import canonical_encode
@@ -31,18 +34,34 @@ class Sensitive:
     Recognized and **unwrapped at the resolve boundary** — it records the
     param as sensitive and forwards the bare value, so nothing downstream
     (substitution, hashing, materialization) ever carries a wrapper.
+
+    ``spans`` is ``None`` for the whole value, or the parts of a text value
+    that are sensitive. Spans are checked at that boundary too.
     """
 
     value: InputValue
+    spans: tuple[tuple[int, int], ...] | None = None
+
+    def __repr__(self) -> str:
+        return f"Sensitive([REDACTED], spans={self.spans!r})"
 
 
-def sensitive(value: InputValue) -> Sensitive:
+def sensitive(value: InputValue, spans: Iterable[tuple[int, int]] | None = None) -> Sensitive:
     """Mark ``value`` sensitive for this resolve call — the call-time front door.
 
     Use for *contextual* sensitivity ("this value, this time"). For data that
     is *always* sensitive, declare it once with ``Param(sensitive=True)``.
+
+    With ``spans``, only those parts of a text value are marked::
+
+        sensitive("my key is sk-123", spans=[(10, 16)])
+
+    Each span is ``(start, end)`` in characters, end excluded, as
+    ``re.Match.span()`` returns it. Order does not matter, and spans that
+    overlap or touch are one. No spans mark nothing, so a detector's result
+    can be passed as it is.
     """
-    return Sensitive(value)
+    return Sensitive(value, None if spans is None else tuple(spans))
 
 
 @dataclass(frozen=True)

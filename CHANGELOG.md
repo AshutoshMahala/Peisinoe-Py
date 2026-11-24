@@ -5,6 +5,25 @@ Notable changes to Peisinoe. Format loosely follows
 during 0.x, public APIs may change between minor releases — hash
 compatibility is governed separately (see *Compatibility* below).
 
+## Unreleased
+
+No hash changes.
+
+### Added
+
+- **Marked spans** — `sensitive(text, spans=[(start, end), …])` marks parts of a
+  text value, so a key inside a message is masked and the message is not. A span
+  that does not fit raises `InvalidSpan` (`E.Resolve.Span.003`).
+
+### Fixed
+
+- `NoCaseMatched` and `UnknownArrangeKey` no longer show a sensitive value in
+  their message.
+- `repr` of a `Segment` (and so of the resolved tree) and of a `Sensitive` no
+  longer shows a sensitive value.
+- `Equals` no longer passes when the output has the expected text and also a
+  part that is not text.
+
 ## 0.1.0 — 2026-07-11
 
 First release, organized into three layers. The tools layers depend on the

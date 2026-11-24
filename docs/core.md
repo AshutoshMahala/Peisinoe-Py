@@ -113,9 +113,16 @@ through binding and into the materialized text. Materialized parts then expose
 and `get_safe(redactor)` (masked, for logs/displays). Sensitivity is metadata —
 it is **never hashed**, so it never changes a prompt's identity.
 
-Two boundaries to know: a serialized `ResolvedPrompt` (`to_dict()`) contains
+A mark can cover part of a text value. `sensitive(text, spans=[(start, end), …])`
+marks only those characters, so a key inside a user's message is masked and the
+message is not. *Finding* what to mark is the caller's: pass what your detector
+returned.
+
+Three boundaries to know: a serialized `ResolvedPrompt` (`to_dict()`) contains
 the real values (a backend must be able to materialize it) — treat the
-artifact with the same confidentiality as the values in it. And branching on
+artifact with the same confidentiality as the values in it. `instance_hash`
+covers the real values, so a guess at a short one (a PIN, an email) can be
+checked against it — keep it as private as that. And branching on
 a sensitive param discloses which case its value matched (in `selections`,
 `meta`, and observer events) — don't `Select` on secrets you can't reveal at
 case-key granularity.
@@ -198,7 +205,8 @@ preserved and hashed. The hole is the hole: 1 vs N values is the **same**
 `structure_hash` (count/order/content are instance data). Input value shapes,
 in full: `str`/`int` (text substitution), `Blob`/`Ref` (one binary),
 `[Blob | Ref, …]` (an ordered binary sequence, ≥ 1), `[str, …]` (`Arrange`
-key selection — `[]` included), and `sensitive(...)` around any of them.
+key selection — `[]` included), and `sensitive(...)` around any of them
+(`spans` only around text).
 
 ```python
 r1 = unit.resolve({"photo": [img_a]})
@@ -213,6 +221,15 @@ unit = p.Unit("s", params=("email",), sections=(p.Static("b", "Contact {{email}}
 part = unit.resolve({"email": p.sensitive("a@b.com")}).materialize()[0].parts[0]
 part.get_raw()    # "Contact a@b.com."
 part.get_safe()   # "Contact [REDACTED]."   (only the tainted span is masked)
+```
+
+Mark part of a value with `spans`, in characters, end excluded:
+
+```python
+note = "my address is a@b.com, thanks"
+found = [m.span() for m in EMAIL.finditer(note)]          # your detector: [(14, 21)]
+part = unit.resolve({"email": p.sensitive(note, spans=found)}).materialize()[0].parts[0]
+part.get_safe()   # "Contact my address is [REDACTED], thanks."
 ```
 
 ### Enumerate the variant space

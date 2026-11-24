@@ -68,6 +68,7 @@ class Primary(StrEnum):
     KIND = "Kind"
     DATA = "Data"
     MARKER = "Marker"
+    SPAN = "Span"
 
 
 # Project-specific sequence (031-897 range has no reserved names in WDP §6).
@@ -219,6 +220,12 @@ class InvalidInputType(ResolveError):
     primary = Primary.INPUT
     sequence = Sequence.MISMATCH
     _summary = "an input value has an unsupported type"
+
+
+class InvalidSpan(ResolveError):
+    primary = Primary.SPAN
+    sequence = Sequence.INVALID
+    _summary = "a sensitive span does not fit the value it marks"
 
 
 class UnselectableInput(ResolveError):
