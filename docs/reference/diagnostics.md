@@ -125,6 +125,7 @@ The last three digits are a reserved vocabulary. Sequences used by Peisinoe:
 | `NotTextOnly` | `E.Materialize.Content.009` | `materialize_text()` met a non-text part |
 | `ContentLoadError` | `E.Materialize.Content.027` | a `Ref`'s bytes could not be loaded |
 | `FingerprintMismatch` | `E.Materialize.Fingerprint.025` | loaded bytes do not match the declared fingerprint |
+| `NoStandIn` | `E.Materialize.StandIn.009` | `StandIns.hide()` met a sensitive part that is not text |
 | `SerializationError` | `E.Serialize.Data.003` | an artifact could not be (de)serialized |
 | `UnknownKind` | `E.Serialize.Kind.009` | an artifact carries an unknown tag (often: produced by a newer Peisinoe — upgrade the reader or regenerate) |
 

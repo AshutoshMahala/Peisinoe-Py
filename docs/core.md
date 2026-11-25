@@ -127,6 +127,29 @@ a sensitive param discloses which case its value matched (in `selections`,
 `meta`, and observer events) — don't `Select` on secrets you can't reveal at
 case-key granularity.
 
+### Stand-ins — values the model never sees
+
+Redaction is for what people see: the model still gets the real value. A
+`StandIns` table is for when it should not. `hide` puts a token such as
+`[secret-9f3c21aa-1]` in place of each marked stretch, the model uses the token
+as it would the value, and `restore` puts the value back in a tool call's
+arguments just before the call runs. `hide` also covers every exact copy of a
+value it has learned, marked or not, so a secret that comes back in a tool's
+result stays hidden. It is a step over materialized messages and touches no
+hash.
+
+Know its limits:
+
+- **Restoring is a way out for a secret.** A page the model reads can tell it to
+  put a token in a request to someone else. `restore` only puts back what you
+  `allow`: check `uses` for each call, or ask.
+- **Only text.** A sensitive image or file has no stand-in, so `hide` raises
+  `NoStandIn`. A file's URI is not searched.
+- **Only exact copies.** An encoded or escaped copy is not found, and a value
+  shorter than `min_length` is hidden only where it is marked.
+- **A token in a text stands for its value**, wherever the text came from. Make
+  the prefix random, so that nothing written beforehand can name one.
+
 ### Materialization — when bytes are touched
 
 `materialize()` is the only stage that may load bytes. Its `policy` controls
@@ -231,6 +254,28 @@ found = [m.span() for m in EMAIL.finditer(note)]          # your detector: [(14,
 part = unit.resolve({"email": p.sensitive(note, spans=found)}).materialize()[0].parts[0]
 part.get_safe()   # "Contact my address is [REDACTED], thanks."
 ```
+
+### Keep a value from the model
+
+```python
+import secrets
+
+table = p.StandIns("secret-" + secrets.token_hex(4))     # one for a whole conversation
+table.learn(api_key)                                     # known by other means (optional)
+
+hidden = table.hide(resolved.materialize())              # send these messages
+call = ask(hidden)                                       # a tool call, with tokens in it
+
+wanted = table.uses(call.arguments)                      # what it would put back: decide, or ask
+result = run(table.restore(call.arguments, allow=wanted))
+
+# the tool's result is the next turn's input; mask what it repeats
+unit.resolve({"result": p.sensitive(result, spans=table.find(result))})
+```
+
+Tell the model what the tokens are, pass *parsed* arguments (a value with a quote
+would change JSON text), and keep what the model wrote in the conversation, not
+what `restore` returned.
 
 ### Enumerate the variant space
 

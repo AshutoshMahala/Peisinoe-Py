@@ -69,6 +69,7 @@ class Primary(StrEnum):
     DATA = "Data"
     MARKER = "Marker"
     SPAN = "Span"
+    STAND_IN = "StandIn"
 
 
 # Project-specific sequence (031-897 range has no reserved names in WDP §6).
@@ -324,6 +325,12 @@ class NotTextOnly(MaterializeError):
     primary = Primary.CONTENT
     sequence = Sequence.UNSUPPORTED
     _summary = "materialize_text on a prompt that has non-text content"
+
+
+class NoStandIn(MaterializeError):
+    primary = Primary.STAND_IN
+    sequence = Sequence.UNSUPPORTED
+    _summary = "a sensitive part that is not text has no stand-in"
 
 
 # --- Serialization ---------------------------------------------------------

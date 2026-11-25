@@ -41,6 +41,7 @@ from .redaction import REDACT, RedactionContext, Redactor, Sensitive, opaque_id,
 from .resolve import ResolvedPrompt
 from .sections import Arrange, Child, Param, Section, Select, Static
 from .sources import ContentSource, FileSource
+from .standins import StandIns
 from .unit import Assembly, MessageSpec, ReachableConfig, Role, Unit
 from .wdp import NAMESPACE, Diagnostic, Sequence, Severity, WDPCode
 
@@ -85,6 +86,7 @@ __all__ = [
     "Sensitive",
     "Sequence",
     "Severity",
+    "StandIns",
     "Static",
     "Text",
     "Unit",

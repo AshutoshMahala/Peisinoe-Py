@@ -17,7 +17,7 @@ In more detail:
   author it on disk, target evals, and find the branch you missed (~15 min).
 - **[Core](core.md)** — deterministic, content-addressed prompt composition:
   typed parts, the two identities, branching (`Select`/`Arrange`/`Child`),
-  redaction.
+  redaction, stand-ins.
 - **[Storage](storage.md)** — author prompts as `.prompt` folders and load them by
   name: units (`unit.yaml`/Markdown), assemblies (`*.assembly.yaml`), typed binary
   holes, versions (`name@version`), cross-package imports.

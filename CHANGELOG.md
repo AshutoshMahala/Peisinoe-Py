@@ -11,6 +11,10 @@ No hash changes.
 
 ### Added
 
+- **Stand-ins** — a `StandIns` table hides sensitive text from a model: `hide`
+  puts tokens in messages, `find` looks for copies of known values, and
+  `uses`/`restore` put values back in a tool call's arguments. A sensitive part
+  that is not text raises `NoStandIn` (`E.Materialize.StandIn.009`).
 - **Marked spans** — `sensitive(text, spans=[(start, end), …])` marks parts of a
   text value, so a key inside a message is masked and the message is not. A span
   that does not fit raises `InvalidSpan` (`E.Resolve.Span.003`).
