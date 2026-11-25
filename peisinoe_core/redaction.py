@@ -58,8 +58,8 @@ def sensitive(value: InputValue, spans: Iterable[tuple[int, int]] | None = None)
 
     Each span is ``(start, end)`` in characters, end excluded, as
     ``re.Match.span()`` returns it. Order does not matter, and spans that
-    overlap or touch are one. No spans mark nothing, so a detector's result
-    can be passed as it is.
+    overlap are one. No spans mark nothing, so a detector's result can be
+    passed as it is.
     """
     return Sensitive(value, None if spans is None else tuple(spans))
 

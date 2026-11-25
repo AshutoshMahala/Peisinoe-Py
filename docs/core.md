@@ -131,12 +131,16 @@ case-key granularity.
 
 Redaction is for what people see: the model still gets the real value. A
 `StandIns` table is for when it should not. `hide` puts a token such as
-`[secret-9f3c21aa-1]` in place of each marked stretch, the model uses the token
+`[secret-9f3c21aa-1]` in place of each marked value, the model uses the token
 as it would the value, and `restore` puts the value back in a tool call's
-arguments just before the call runs. `hide` also covers every exact copy of a
-value it has learned, marked or not, so a secret that comes back in a tool's
-result stays hidden. It is a step over materialized messages and touches no
+arguments just before the call runs. A value keeps its token from turn to turn,
+unless something else that is hidden overlaps it. `hide` also covers every exact
+copy of a value it has learned, marked or not, so a secret that comes back in a
+tool's result stays hidden. It is a step over materialized messages and changes no
 hash.
+
+A sensitive param bound to `"{{a}}: {{b}}"` marks the literal text too. That text
+has a token of its own, but it is not learned, so it is not looked for elsewhere.
 
 Know its limits:
 

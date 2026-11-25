@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
+from itertools import groupby
 
 from .content import Text
 from .errors import NoStandIn
@@ -65,19 +66,20 @@ class StandIns:
         """Learn every value that is marked sensitive in ``messages``.
 
         :meth:`hide` does this. Call it to mask without hiding.
+
+        Literal text that is marked along with values (a sensitive param bound
+        to ``"{{a}}: {{b}}"``) is not learned: it would turn up by chance.
         """
         for message in messages:
             for part in message.parts:
                 if not isinstance(part, Text):
                     continue
-                text, marks = _marked(part)
-                for start, end in marks:
-                    self.learn(text[start:end])
-                # A mark may cover several values and the literal text between
-                # them. Each value can turn up alone.
-                for segment in part.segments or ():
-                    if segment.sensitive and segment.param is not None:
-                        self.learn(segment.text)
+                segments = (s for s in part.segments or () if s.sensitive or s.text)
+                for sensitive, run in groupby(segments, key=lambda s: s.sensitive):
+                    if sensitive:
+                        marked = list(run)
+                        for s in [s for s in marked if s.param is not None] or marked:
+                            self.learn(s.text)
 
     def find(self, text: str) -> tuple[tuple[int, int], ...]:
         """Where ``text`` holds learned values, in order.
@@ -99,9 +101,10 @@ class StandIns:
     def hide(self, messages: Iterable[Message]) -> tuple[Message, ...]:
         """``messages`` with a token in place of each sensitive stretch of text.
 
-        That is each marked stretch, and each copy of a learned value, marked or
-        not. Marks that touch are one stretch. Text that has tokens in it holds
-        no value any more, so it is not marked.
+        That is each marked value, and each copy of a learned value, marked or
+        not. Those that overlap are one stretch. Marked literal text has a token
+        too. Text that has tokens in it holds no value any more, so it is not
+        marked.
 
         A sensitive part that is not text has no stand-in: :class:`NoStandIn`
         is raised, and nothing is learned.
@@ -208,7 +211,7 @@ class StandIns:
 
 
 def _marked(part: Text) -> tuple[str, list[tuple[int, int]]]:
-    """A part's text, and where it is marked. Marks that touch are one."""
+    """A part's text, and where each marked segment of it is."""
     if not part.segments:
         return part.text, []
     marks: list[tuple[int, int]] = []
@@ -216,10 +219,7 @@ def _marked(part: Text) -> tuple[str, list[tuple[int, int]]]:
     for segment in part.segments:
         end = pos + len(segment.text)
         if segment.sensitive and pos < end:
-            if marks and marks[-1][1] == pos:
-                marks[-1] = (marks[-1][0], end)
-            else:
-                marks.append((pos, end))
+            marks.append((pos, end))
         pos = end
     return "".join(s.text for s in part.segments), marks
 

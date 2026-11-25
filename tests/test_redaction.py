@@ -91,7 +91,9 @@ def test_detector_result_fits_as_it_is() -> None:
         ([(4, 6), (0, 2)], [("ab", True), ("cd", False), ("ef", True)]),  # any order
         ([(0, 3), (2, 5)], [("abcde", True), ("f", False)]),  # overlap
         ([(0, 5), (1, 2)], [("abcde", True), ("f", False)]),  # one inside another
-        ([(0, 2), (2, 4)], [("abcd", True), ("ef", False)]),  # touching
+        ([(2, 4), (0, 2)], [("ab", True), ("cd", True), ("ef", False)]),  # touching
+        ([(0, 3), (2, 4), (4, 5)], [("abcd", True), ("e", True), ("f", False)]),  # both
+        ([(1, 2), (2, 2), (2, 3)], [("a", False), ("b", True), ("c", True), ("def", False)]),
         ([(1, 2), (1, 2)], [("a", False), ("b", True), ("cdef", False)]),  # twice
         ([(1, 4), (1, 2)], [("a", False), ("bcd", True), ("ef", False)]),  # same start
         ([(2, 2), (6, 6)], [("abcdef", False)]),  # empty

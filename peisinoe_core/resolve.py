@@ -248,7 +248,7 @@ def _mark_spans(text: str, spans: _Spans, param: str) -> tuple[Segment, ...]:
     for start, end in sorted((start, end) for start, end in spans):
         if start == end:
             continue
-        if runs and start <= runs[-1][1]:  # overlaps or touches the run before it
+        if runs and start < runs[-1][1]:  # overlaps the run before it
             runs[-1][1] = max(end, runs[-1][1])
         else:
             runs.append([start, end])

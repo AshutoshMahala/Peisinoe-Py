@@ -83,34 +83,66 @@ def test_numbers_of_several_digits() -> None:
     assert table.value("[hid-10]") == "s10"
 
 
-def test_marks_that_touch_are_one_stretch() -> None:
-    # a child's sensitive param marks the literal text between two values too
+def _bound(bind: str, **inputs: str) -> tuple[p.Message, ...]:
+    """A value bound to a child's sensitive param, which marks all of it."""
     child = p.Unit(
-        "C", params=(p.Param("login", sensitive=True),), sections=(p.Static("s", "<{{login}}>"),)
+        "C", params=(p.Param("v", sensitive=True),), sections=(p.Static("s", "<{{v}}>"),)
     )
     parent = p.Unit(
-        "P", params=("a", "b"),
-        sections=(p.Child("c", child, bind={"login": "{{a}}: {{b}}"}),),
+        "P", params=tuple(inputs), sections=(p.Child("c", child, bind={"v": bind}),)
     )
-    table = _table()
-    messages = parent.resolve({"a": "ada", "b": "correct horse"}).materialize()
-    assert _texts(table.hide(messages)) == ["<[hid-1]>"]
-    assert table.value("[hid-1]") == "ada: correct horse"
-    # each value can turn up alone, but the text between them is not a value
-    assert table.find("x: y correct horse") == ((5, 18),)
-    assert _hide(table, _said("the password is correct horse")) == ["the password is [hid-2]"]
-    assert _hide(table, _said("so: ada: correct horse")) == ["so: [hid-1]"]
+    return parent.resolve(inputs).materialize()
 
 
-def test_literal_text_is_not_learned_alone() -> None:
-    child = p.Unit("C", params=(p.Param("v", sensitive=True),), sections=(p.Static("s", "{{v}}"),))
-    parent = p.Unit(
-        "P", params=("a",), sections=(p.Child("c", child, bind={"v": "a long literal {{a}}"}),)
-    )
+def test_each_value_has_its_own_token() -> None:
+    # the literal text between two values is marked too, and has one of its own
     table = _table()
-    table.learn_marked(parent.resolve({"a": "correct horse"}).materialize())
+    login = _bound("{{a}}: {{b}}", a="ada", b="correct horse")
+    assert _texts(table.hide(login)) == ["<[hid-1][hid-2][hid-3]>"]
+    assert [table.value(f"[hid-{n}]") for n in (1, 2, 3)] == ["ada", ": ", "correct horse"]
+    # so a value has one token, however it is marked, and where it is not
+    assert _hide(table, _said("the password is correct horse")) == ["the password is [hid-3]"]
+    assert _texts(table.hide(_messages(p.sensitive("correct horse")))) == ["Note: [hid-3]."]
+    # nothing is between two values that touch
+    pair = p.Unit("U", params=(p.Param("a", sensitive=True), p.Param("b", sensitive=True)),
+                  sections=(p.Static("s", "{{a}}{{b}}"),))
+    messages = pair.resolve({"a": "ada", "b": "correct horse"}).materialize()
+    assert _texts(table.hide(messages)) == ["[hid-1][hid-3]"]
+    # and it makes no difference if the marks come from ``find``
+    table.learn(KEY)
+    twice = KEY + KEY
+    assert _hide(table, _said(twice)) == ["[hid-4][hid-4]"]
+    again = _messages(p.sensitive(twice, spans=table.find(twice)))
+    assert _texts(table.hide(again)) == ["Note: [hid-4][hid-4]."]
+
+
+def test_literal_text_among_values_is_not_learned() -> None:
+    table = _table()
+    table.learn_marked(_bound("a long literal {{a}}", a="correct horse"))
     assert table.find("a long literal x") == ()
-    assert table.find("a long literal correct horse") == ((0, 28),)
+    assert table.find("a long literal correct horse") == ((15, 28),)
+    # not even when the value is empty
+    table.learn_marked(_bound("another long literal {{a}}", a=""))
+    assert table.find("another long literal ") == ()
+    parts = (Segment("long literal", True), Segment(""), Segment("correct horse", True, "p"))
+    apart = _table()
+    apart.learn_marked([_said(p.Text("", segments=parts))])
+    assert apart.find("long literal correct horse") == ((13, 26),)
+
+
+def test_a_mark_that_holds_no_value_of_a_param_is_learned() -> None:
+    # a constant bind, and text that is not from a template
+    table = _table()
+    table.learn_marked(_bound("constant secret"))
+    assert table.find("a constant secret") == ((2, 17),)
+    parts = (Segment("marked by hand", True), Segment("-"), Segment("correct horse", True, "p"))
+    table.learn_marked([_said(p.Text("", segments=parts))])
+    assert table.find("marked by hand-correct horse") == ((0, 14), (15, 28))
+    # a value in another mark does not count, and nor does one that is not marked
+    other = (Segment("correct horse", True, "p"), Segment("-"),
+             Segment("marked later", True), Segment("", False, "q"))
+    table.learn_marked([_said(p.Text("", segments=other))])
+    assert table.find("marked later") == ((0, 12),)
 
 
 def test_an_empty_value_needs_no_token() -> None:
@@ -120,8 +152,7 @@ def test_an_empty_value_needs_no_token() -> None:
     empty = p.Text("ab", segments=(Segment("a", True), Segment("", True), Segment("b")))
     assert _hide(table, _said(empty)) == ["[hid-1]b"]
     gap = p.Text("ab", segments=(Segment("a", True), Segment(""), Segment("b", True)))
-    assert _hide(table, _said(gap)) == ["[hid-2]"]
-    assert table.value("[hid-2]") == "ab"
+    assert _hide(table, _said(gap)) == ["[hid-1][hid-2]"]
 
 
 def test_everything_else_in_a_message_is_kept() -> None:
@@ -203,6 +234,9 @@ def test_a_copy_and_a_mark_that_overlap_are_one_stretch() -> None:
     assert _hide(table, _said(inside)) == ["[hid-2]"]
     beside = p.Text("zABCDEFGHIJ", segments=(Segment("z", True), Segment("ABCDEFGHIJ")))
     assert _hide(table, _said(beside)) == ["[hid-3][hid-4]"]
+    # one copy can be over several marks
+    over = p.Text("", segments=(Segment("ABC", True), Segment("DEF", True), Segment("GHIJ", True)))
+    assert _hide(table, _said(over)) == ["[hid-4]"]
 
 
 def test_find() -> None:
